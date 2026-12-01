@@ -1,5 +1,6 @@
 @using Valuer_Verification_System.Infrastructure.Configuration
 @inject IAppMode AppMode
+@inject Valuer_Verification_System.Services.Roll.IRollVerificationService RollSvc
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -27,7 +28,15 @@
 
     bool Can(string key) => pages.Contains(key);
 
+    // The roll that valuers can verify right now (null = no roll is open).
+    Valuer_Verification_System.Services.Roll.RollWindowRow? openRoll = null;
+    if (Can("RollVerify"))
+    {
+        try { openRoll = await RollSvc.GetOpenAsync(CancellationToken.None); } catch { openRoll = null; }
+    }
+
     bool isValuer = appRole.Equals("Valuer", StringComparison.OrdinalIgnoreCase);
+
     bool isManager = appRole.Equals("Valuer Manager", StringComparison.OrdinalIgnoreCase);
     bool isDataTeam = appRole.Contains("DATA", StringComparison.OrdinalIgnoreCase);
 
@@ -90,6 +99,14 @@
                         <i class="bi bi-inbox-fill"></i> My Verification Tasks
                     </a>
                 </li>
+                @if (openRoll != null)
+                {
+                    <li class="nav-item">
+                        <a class="nav-link" href="/Valuer/Roll">
+                            <i class="bi bi-journal-check"></i> Roll @openRoll.Name Verification
+                        </a>
+                    </li>
+                }
             }
             else if (isManager)
             {
@@ -119,6 +136,14 @@
                         </a>
                     </li>
                 }
+                @if (openRoll != null)
+                {
+                    <li class="nav-item">
+                        <a class="nav-link" href="/Valuer/Roll">
+                            <i class="bi bi-journal-check"></i> Roll @openRoll.Name Verification
+                        </a>
+                    </li>
+                }
             }
             else
             {
@@ -143,6 +168,14 @@
                     <li class="nav-item">
                         <a class="nav-link" href="/Roll">
                             <i class="bi bi-journal-text"></i> Valuation Roll
+                        </a>
+                    </li>
+                }
+                @if (Can("RollOpen"))
+                {
+                    <li class="nav-item">
+                        <a class="nav-link" href="/Rolls">
+                            <i class="bi bi-journal-plus"></i> Open a Roll
                         </a>
                     </li>
                 }

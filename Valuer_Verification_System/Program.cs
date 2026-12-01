@@ -13,6 +13,7 @@ using Valuer_Verification_System.Services.Notice;
 using Valuer_Verification_System.Services.Notifications;
 using Valuer_Verification_System.Services.Permissions;
 using Valuer_Verification_System.Services.Qa;
+using Valuer_Verification_System.Services.Roll;
 using Valuer_Verification_System.Services.Stats;
 using Valuer_Verification_System.Services.Upload;
 using Valuer_Verification_System.Services.Valuer;
@@ -86,6 +87,8 @@ builder.Services.AddScoped<IManagerDashboardService,ManagerDashboardService>();
 builder.Services.AddScoped<IManagerWeekViewService, ManagerWeekViewService>();
 builder.Services.AddScoped<IWeekRowStore, WeekRowStore>();
 
+builder.Services.Configure<RollVerificationSettings>(builder.Configuration.GetSection(RollVerificationSettings.SectionName));
+builder.Services.AddScoped<IRollVerificationService, RollVerificationService>();
 
 //---------------------------------Notice ---------------------------------
 builder.Services.AddScoped<INoticeGuardService,NoticeGuardService>();

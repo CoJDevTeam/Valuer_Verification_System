@@ -1,0 +1,87 @@
+@using Valuer_Verification_System.Services.Roll
+@model RollDetailsVm
+@{
+    var r = Model.Roll;
+    ViewData["Title"] = r.Name;
+    var done = Model.Yes + Model.No;
+    var pct = Model.Pool == 0 ? 0 : (int)Math.Round(done * 100.0 / Model.Pool);
+    var canExtract = !r.IsOpenNow;
+}
+<link href="~/css/manager/ManagerHome.css" rel="stylesheet" asp-append-version="true" />
+<link href="~/css/roll/Roll.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="mgr">
+    <div class="mgr-top">
+        <div>
+            <div class="mgr-eyebrow">Data Team &middot; @r.DisplayName</div>
+            <h1>Roll <span>@r.Name</span></h1>
+            <div class="mgr-sub">
+                Period @r.PeriodFrom.ToString("dd MMM yyyy") - @r.PeriodTo.ToString("dd MMM yyyy") &middot;
+                valuers verify @r.OpenDate.ToString("dd MMM yyyy") - @r.CloseDate.ToString("dd MMM yyyy") &middot;
+                <b>@r.StateText</b>
+            </div>
+        </div>
+        <div class="mgr-actions">
+            <a class="mgr-btn" href="/Rolls">All rolls</a>
+        </div>
+    </div>
+
+    @if (TempData["Success"] != null) { <div class="mgr-alert ok"><i class="bi bi-check-circle-fill"></i> @TempData["Success"]</div> }
+    @if (TempData["Error"] != null) { <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div> }
+
+    <div class="mgr-kpis">
+        <div class="mgr-kpi"><label>Properties to verify</label><b>@Model.Pool.ToString("N0")</b></div>
+        <div class="mgr-kpi pend"><label>Pending</label><b>@Model.Pending.ToString("N0")</b></div>
+        <div class="mgr-kpi"><label>Yes (on the roll)</label><b>@Model.Yes.ToString("N0")</b></div>
+        <div class="mgr-kpi"><label>No (left out)</label><b>@Model.No.ToString("N0")</b></div>
+        <div class="mgr-kpi"><label>Rows in @r.Name</label><b>@Model.RowsInRollTable.ToString("N0")</b></div>
+    </div>
+    <div class="mgr-progress"><div style="width:@pct%"></div></div>
+
+    <div class="mgr-card">
+        <header><h2>Close the roll and pull the extract</h2></header>
+        <div style="padding:16px">
+            <p>On the close date the full roll is pulled: every row in <strong>SECTION_78_NOTICE.dbo.@r.Name</strong>.
+               Anything not verified yet goes to the next roll.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+                @if (r.Status == "Open")
+                {
+                    <form method="post" action="/Rolls/@r.Id/Close">
+                        @Html.AntiForgeryToken()
+                        <button class="mgr-btn" type="submit">Close the roll now</button>
+                    </form>
+                }
+                @if (canExtract)
+                {
+                    <a class="mgr-btn primary" href="/Rolls/@r.Id/Extract"><i class="bi bi-download"></i> Download the roll extract (CSV)</a>
+                }
+                else
+                {
+                    <span class="text-muted small" style="align-self:center">The extract is available once the roll is closed or past its close date.</span>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="mgr-card">
+        <header><h2>Progress per sector</h2></header>
+        @if (Model.Sectors.Count == 0)
+        {
+            <div class="mgr-empty">No properties for this period.</div>
+        }
+        else
+        {
+            <div style="overflow-x:auto">
+                <table>
+                    <thead><tr><th>Sector</th><th>Properties</th><th>Pending</th><th>Yes</th><th>No</th></tr></thead>
+                    <tbody>
+                    @foreach (var s in Model.Sectors)
+                    {
+                        <tr><td>@s.Sector</td><td>@s.Total</td><td>@s.Pending</td><td>@s.Yes</td><td>@s.No</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
