@@ -74,6 +74,7 @@ namespace Valuer_Verification_System.Models.ViewModels
             public int BulkYesCount { get; set; }
             public int BulkNoCount { get; set; }
             public string BulkUnitKey { get; set; } = "";
+            public int BulkBatchId { get; set; }
             public string BulkPremiseId { get; set; } = "";
             public string BulkUnitNo { get; set; } = "";
             public string BulkTownNameDesc { get; set; } = "";

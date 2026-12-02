@@ -1,0 +1,393 @@
+﻿/* Roll verification pages (Open a Roll, roll details, valuer roll page). Built on ManagerHome.css (.mgr). */
+
+/* ── form ─────────────────────────────────────────────── */
+.rw-form {
+    padding: 20px 22px 22px;
+}
+
+.rw-sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 18px;
+}
+
+.rw-sec {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px 18px;
+    background: var(--bg);
+}
+
+.rw-sec-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.rw-step {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: #17140c;
+    font-weight: 800;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+
+.rw-sec-head h3 {
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.rw-sec-head small {
+    display: block;
+    color: var(--ink3);
+    font-weight: 500;
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+.rw-field {
+    margin-bottom: 12px;
+}
+
+    .rw-field:last-child {
+        margin-bottom: 0;
+    }
+
+    .rw-field label {
+        display: block;
+        font-size: 11px;
+        letter-spacing: .07em;
+        text-transform: uppercase;
+        color: var(--ink3);
+        font-weight: 700;
+        margin-bottom: 5px;
+    }
+
+    .rw-field input, .rw-field select {
+        width: 100%;
+        height: 42px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--ink);
+        font: 500 14px 'Poppins', 'Segoe UI', sans-serif;
+    }
+
+        .rw-field input:focus, .rw-field select:focus {
+            outline: 2px solid var(--gold);
+            outline-offset: 1px;
+            border-color: var(--gold);
+        }
+
+.rw-hint {
+    font-size: 11.5px;
+    color: var(--ink3);
+    margin-top: 4px;
+}
+
+.rw-preview {
+    margin-top: 18px;
+    padding: 14px 16px;
+    border: 1px dashed var(--gold);
+    border-radius: 12px;
+    background: rgba(230,176,0,.07);
+    font-size: 13px;
+}
+
+    .rw-preview b {
+        font-weight: 700;
+    }
+
+    .rw-preview ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+        color: var(--ink2);
+    }
+
+    .rw-preview li {
+        margin: 2px 0;
+    }
+
+    .rw-preview code {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-size: 12px;
+    }
+
+.rw-submit {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+
+    .rw-submit .mgr-btn.primary {
+        padding: 11px 22px;
+        font-size: 14px;
+    }
+
+    .rw-submit small {
+        color: var(--ink3);
+        font-size: 12px;
+        max-width: 640px;
+    }
+
+/* ── status pills + tables ────────────────────────────── */
+.rw-pill {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink3);
+    white-space: nowrap;
+}
+
+    .rw-pill.open {
+        color: var(--ok);
+        border-color: var(--ok);
+        background: rgba(31,122,67,.08);
+    }
+
+    .rw-pill.closed {
+        color: var(--ink3);
+    }
+
+    .rw-pill.soon {
+        color: var(--warn);
+        border-color: var(--warn);
+        background: rgba(194,106,0,.08);
+    }
+
+    .rw-pill.late {
+        color: var(--bad);
+        border-color: var(--bad);
+        background: rgba(179,38,30,.07);
+    }
+
+.rw-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+    .rw-table th {
+        background: #17140c;
+        color: #fff;
+        text-align: left;
+        font-size: 11.5px;
+        letter-spacing: .05em;
+        text-transform: uppercase;
+        font-weight: 700;
+        padding: 11px 14px;
+        border-bottom: 3px solid var(--gold);
+        white-space: nowrap;
+    }
+
+    .rw-table td {
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+    }
+
+    .rw-table tbody tr:hover {
+        background: rgba(230,176,0,.05);
+    }
+
+    .rw-table tr:last-child td {
+        border-bottom: 0;
+    }
+
+.rw-name {
+    font-weight: 700;
+}
+
+.rw-muted {
+    color: var(--ink3);
+    font-size: 12px;
+}
+
+.rw-mono {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+}
+
+.rw-num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* ── details page ─────────────────────────────────────── */
+.rw-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 18px 20px;
+}
+
+    .rw-actions p {
+        flex-basis: 100%;
+        margin: 0 0 4px;
+        color: var(--ink2);
+        font-size: 13px;
+    }
+
+.rw-bar {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+    margin: 4px 0 18px;
+}
+
+    .rw-bar > i {
+        display: block;
+        height: 100%;
+        background: var(--ok);
+        border-radius: 999px;
+        transition: width .4s;
+    }
+
+.rw-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--ink2);
+    margin-top: 18px;
+}
+
+/* ── valuer page ──────────────────────────────────────── */
+.rw-lis {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(230,176,0,.14);
+    border: 1px solid var(--gold);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.rw-type {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 7px;
+    background: rgba(230,176,0,.18);
+    border: 1px solid var(--gold);
+    font-weight: 800;
+    font-size: 12px;
+}
+
+.rw-notlis {
+    color: var(--bad);
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.rw-diff {
+    color: var(--bad);
+    font-weight: 700;
+}
+
+    .rw-diff small {
+        display: block;
+        font-weight: 600;
+        font-size: 11px;
+    }
+
+.rw-decide {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    white-space: nowrap;
+}
+
+.rw-yes, .rw-no, .rw-undo {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font: 700 13px 'Poppins', 'Segoe UI', sans-serif;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+}
+
+.rw-yes {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+}
+
+    .rw-yes:hover {
+        filter: brightness(1.1);
+    }
+
+    .rw-yes:disabled {
+        opacity: .4;
+        cursor: not-allowed;
+    }
+
+.rw-no {
+    color: var(--bad);
+    border-color: var(--bad);
+}
+
+    .rw-no:hover {
+        background: rgba(179,38,30,.08);
+    }
+
+.rw-undo {
+    font-weight: 600;
+    color: var(--ink3);
+}
+
+    .rw-undo:hover {
+        border-color: var(--gold);
+    }
+
+.rw-done {
+    font-weight: 800;
+    font-size: 12.5px;
+    padding: 3px 11px;
+    border-radius: 999px;
+}
+
+    .rw-done.yes {
+        background: rgba(31,122,67,.12);
+        color: var(--ok);
+    }
+
+    .rw-done.no {
+        background: rgba(179,38,30,.1);
+        color: var(--bad);
+    }
+
+.rw-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 4px 0 16px;
+}
+
+@media (max-width: 700px) {
+    .mgr {
+        padding: 18px 16px 40px;
+    }
+}

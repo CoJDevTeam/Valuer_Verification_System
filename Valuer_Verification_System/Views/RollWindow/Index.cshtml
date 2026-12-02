@@ -6,9 +6,14 @@
     var nextNo = last != null && last.Name.StartsWith("Sup", StringComparison.OrdinalIgnoreCase)
                  && int.TryParse(last.Name.Substring(3), out var n) ? n + 1 : 5;
     var defFrom = last != null ? last.PeriodTo.AddDays(1) : (DateOnly?)null;
+
+    string Pill(RollWindowRow r) =>
+        r.Status == "Closed" ? "closed"
+        : r.IsOpenNow ? "open"
+        : RollWindowRow.Today < r.OpenDate ? "soon" : "late";
 }
-<link href="~/css/manager/ManagerHome.css" rel="stylesheet" asp-append-version="true" />
-<link href="~/css/roll/Roll.css" rel="stylesheet" asp-append-version="true" />
+<link href="~/css/Manager/ManagerHome.css" rel="stylesheet" asp-append-version="true" />
+<link href="~/css/Roll/RollWindow.css" rel="stylesheet" asp-append-version="true" />
 
 <div class="mgr">
     <div class="mgr-top">
@@ -19,48 +24,77 @@
         </div>
     </div>
 
-    @if (TempData["Success"] != null) { <div class="mgr-alert ok"><i class="bi bi-check-circle-fill"></i> @TempData["Success"]</div> }
-    @if (TempData["Error"] != null) { <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div> }
+    @if (TempData["Success"] != null)
+    {
+        <div class="mgr-alert ok"><i class="bi bi-check-circle-fill"></i> @TempData["Success"]</div>
+    }
+    @if (TempData["Error"] != null)
+    {
+        <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div>
+    }
 
-    <div class="mgr-card">
-        <header><h2>Open a new roll</h2></header>
-        <form method="post" action="/Rolls/Open" style="padding:16px">
+    <div class="mgr-card" style="margin-top:18px">
+        <header><h2>Open a new roll</h2><small>All fields are required</small></header>
+        <form method="post" action="/Rolls/Open" class="rw-form" id="rwForm">
             @Html.AntiForgeryToken()
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
-                <div>
-                    <label class="form-label">Roll name (the table is created with this name)</label>
-                    <input class="form-control" name="RollName" value="Sup@(nextNo)" required />
-                    <div class="text-muted small">Sup5 for a supplementary roll, GV2028 for a general roll.</div>
+
+            <div class="rw-sections">
+                <div class="rw-sec">
+                    <div class="rw-sec-head">
+                        <span class="rw-step">1</span>
+                        <div><h3>The roll</h3><small>The table is created with this name</small></div>
+                    </div>
+                    <div class="rw-field">
+                        <label for="RollName">Roll name</label>
+                        <input id="RollName" name="RollName" value="Sup@(nextNo)" required autocomplete="off" />
+                        <div class="rw-hint">Sup5 for a supplementary roll, GV2028 for a general roll.</div>
+                    </div>
+                    <div class="rw-field">
+                        <label for="RollType">Roll type</label>
+                        <select id="RollType" name="RollType">
+                            <option value="Supp">Supplementary Valuation Roll</option>
+                            <option value="GV">General Valuation Roll</option>
+                        </select>
+                    </div>
                 </div>
-                <div>
-                    <label class="form-label">Roll type</label>
-                    <select class="form-select" name="RollType">
-                        <option value="Supp">Supplementary Valuation Roll</option>
-                        <option value="GV">General Valuation Roll</option>
-                    </select>
+
+                <div class="rw-sec">
+                    <div class="rw-sec-head">
+                        <span class="rw-step">2</span>
+                        <div><h3>The period</h3><small>Which Yes decisions from the weeks are counted</small></div>
+                    </div>
+                    <div class="rw-field">
+                        <label for="PeriodFrom">Counted from</label>
+                        <input id="PeriodFrom" type="date" name="PeriodFrom" value="@(defFrom?.ToString("yyyy-MM-dd"))" required />
+                    </div>
+                    <div class="rw-field">
+                        <label for="PeriodTo">Counted until</label>
+                        <input id="PeriodTo" type="date" name="PeriodTo" required />
+                    </div>
                 </div>
-                <div>
-                    <label class="form-label">Period: Yes decisions counted from</label>
-                    <input class="form-control" type="date" name="PeriodFrom" value="@(defFrom?.ToString("yyyy-MM-dd"))" required />
-                </div>
-                <div>
-                    <label class="form-label">Period: Yes decisions counted until</label>
-                    <input class="form-control" type="date" name="PeriodTo" required />
-                </div>
-                <div>
-                    <label class="form-label">Valuers can verify from (roll opens)</label>
-                    <input class="form-control" type="date" name="OpenDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" required />
-                </div>
-                <div>
-                    <label class="form-label">Valuers must finish by (roll closes)</label>
-                    <input class="form-control" type="date" name="CloseDate" required />
+
+                <div class="rw-sec">
+                    <div class="rw-sec-head">
+                        <span class="rw-step">3</span>
+                        <div><h3>Verification window</h3><small>When the valuers can verify against LIS</small></div>
+                    </div>
+                    <div class="rw-field">
+                        <label for="OpenDate">Roll opens</label>
+                        <input id="OpenDate" type="date" name="OpenDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" required />
+                    </div>
+                    <div class="rw-field">
+                        <label for="CloseDate">Roll closes (valuers must finish by)</label>
+                        <input id="CloseDate" type="date" name="CloseDate" required />
+                    </div>
                 </div>
             </div>
-            <p class="text-muted small" style="margin:12px 0">
-                This creates the roll table and its postal address table in SECTION_78_NOTICE, registers the roll in GV_LIST (Production only)
-                and emails the Area Managers that the roll is open. Properties verified after the roll closes go to the next roll.
-            </p>
-            <button class="mgr-btn primary" type="submit"><i class="bi bi-journal-plus"></i> Open roll</button>
+
+            <div class="rw-preview" id="rwPreview"></div>
+
+            <div class="rw-submit">
+                <button class="mgr-btn primary" type="submit"><i class="bi bi-journal-plus"></i> Open roll</button>
+                <small>Properties verified after the roll closes go to the next roll. The Area Managers get an email when the roll opens.</small>
+            </div>
         </form>
     </div>
 
@@ -73,25 +107,61 @@
         else
         {
             <div style="overflow-x:auto">
-                <table>
-                    <thead><tr><th>Roll</th><th>Type</th><th>Period</th><th>Verification window</th><th>Status</th><th>GV_LIST ID</th><th>Opened by</th><th></th></tr></thead>
+                <table class="rw-table">
+                    <thead><tr><th>Roll</th><th>Period</th><th>Verification window</th><th>Status</th><th>GV_LIST ID</th><th>Opened by</th><th></th></tr></thead>
                     <tbody>
-                    @foreach (var r in Model)
-                    {
-                        <tr>
-                            <td><strong>@r.Name</strong><div class="text-muted small">@r.DisplayName</div></td>
-                            <td>@r.RollType</td>
-                            <td>@r.PeriodFrom.ToString("dd MMM yyyy") - @r.PeriodTo.ToString("dd MMM yyyy")</td>
-                            <td>@r.OpenDate.ToString("dd MMM yyyy") - @r.CloseDate.ToString("dd MMM yyyy")</td>
-                            <td>@r.StateText</td>
-                            <td>@(r.GvListId?.ToString() ?? "-")</td>
-                            <td>@r.CreatedBy</td>
-                            <td><a class="mgr-btn" href="/Rolls/@r.Id">Open</a></td>
-                        </tr>
-                    }
+                        @foreach (var r in Model)
+                        {
+                            <tr>
+                                <td><div class="rw-name">@r.Name</div><div class="rw-muted">@r.DisplayName</div></td>
+                                <td>@r.PeriodFrom.ToString("dd MMM yyyy") - @r.PeriodTo.ToString("dd MMM yyyy")</td>
+                                <td>@r.OpenDate.ToString("dd MMM yyyy") - @r.CloseDate.ToString("dd MMM yyyy")</td>
+                                <td><span class="rw-pill @Pill(r)">@r.StateText</span></td>
+                                <td>@(r.GvListId?.ToString() ?? "-")</td>
+                                <td class="rw-muted">@r.CreatedBy</td>
+                                <td><a class="mgr-btn" href="/Rolls/@r.Id">Open</a></td>
+                            </tr>
+                        }
                     </tbody>
                 </table>
             </div>
         }
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        (function () {
+            var name = document.getElementById('RollName');
+            var type = document.getElementById('RollType');
+            var box = document.getElementById('rwPreview');
+            function render() {
+                var v = name.value.trim(), m;
+                if (type.value === 'Supp') {
+                    m = /^sup(\d{1,3})$/i.exec(v);
+                    if (!m) { box.innerHTML = '<b>Name the roll like Sup5</b> (Sup and the number).'; return; }
+                    var n = parseInt(m[1], 10), t = 'Sup' + n;
+                    box.innerHTML = '<b>This will create</b><ul>' +
+                        '<li>Table <code>SECTION_78_NOTICE.dbo.' + t + '</code> and <code>' + t + '_Postal_Address</code></li>' +
+                        '<li>GV_LIST row: <code>Supplementary Valuation Roll ' + n + '</code> / <code>SUPP' + n + '</code> (Production only)</li>' +
+                        '<li>An email to the Area Managers</li></ul>';
+                } else {
+                    m = /^gv(\d{4})$/i.exec(v);
+                    if (!m) { box.innerHTML = '<b>Name the roll like GV2028</b> (GV and the year).'; return; }
+                    var y = m[1], g = 'GV' + y;
+                    box.innerHTML = '<b>This will create</b><ul>' +
+                        '<li>Table <code>SECTION_78_NOTICE.dbo.' + g + '</code> and <code>' + g + '_Postal_Address</code></li>' +
+                        '<li>GV_LIST row: <code>General Valuation Roll ' + y + '</code> / <code>GV' + y.substring(2) + '</code> (Production only)</li>' +
+                        '<li>An email to the Area Managers</li></ul>';
+                }
+            }
+            name.addEventListener('input', render);
+            type.addEventListener('change', function () {
+                if (type.value === 'GV' && /^sup/i.test(name.value)) name.value = 'GV' + new Date().getFullYear();
+                if (type.value === 'Supp' && /^gv/i.test(name.value)) name.value = 'Sup5';
+                render();
+            });
+            render();
+        })();
+    </script>
+}

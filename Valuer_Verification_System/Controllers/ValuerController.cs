@@ -75,7 +75,7 @@ namespace Valuer_Verification_System.Controllers
             // Group sectional rows by UnitKey
             var bulkGroups = sectionalRows
                 .Where(r => !string.IsNullOrWhiteSpace(r.UnitKey))
-                .GroupBy(r => r.UnitKey!.Trim())
+                                .GroupBy(r => (r.BatchId, UnitKey: r.UnitKey!.Trim()))
                 .ToList();
 
             // Sectional rows with no UnitKey fall back to single treatment
@@ -147,7 +147,8 @@ namespace Valuer_Verification_System.Controllers
                     BulkPendingCount = pendingCount,
                     BulkYesCount = yesCount,
                     BulkNoCount = noCount,
-                    BulkUnitKey = g.Key,
+                    BulkUnitKey = g.Key.UnitKey,
+                    BulkBatchId = g.Key.BatchId,
                     BulkPremiseId = rep.PremiseId ?? "",
                     BulkUnitNo = rep.UnitNo ?? "",
                     BulkTownNameDesc = rep.TownNameDesc ?? ""

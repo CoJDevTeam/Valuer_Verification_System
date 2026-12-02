@@ -5,100 +5,121 @@
     string Money(decimal? v) => v.HasValue ? "R " + v.Value.ToString("N0").Replace(",", " ") : "-";
     string Tab(string f) => $"/Valuer/Roll?filter={f}";
 }
-<link href="~/css/manager/ManagerHome.css" rel="stylesheet" asp-append-version="true" />
-<link href="~/css/valuer/ValuerInbox.css" rel="stylesheet" asp-append-version="true" />
+<link href="~/css/Manager/ManagerHome.css" rel="stylesheet" asp-append-version="true" />
+<link href="~/css/Roll/RollWindow.css" rel="stylesheet" asp-append-version="true" />
 
 <div class="mgr">
-@if (Model == null)
-{
-    <div class="mgr-top"><div>
-        <div class="mgr-eyebrow">Valuer</div>
-        <h1>Roll <span>Verification</span></h1>
-    </div></div>
-    @if (TempData["Error"] != null) { <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div> }
-    <div class="mgr-card"><div class="mgr-empty">No roll is open right now. Your normal verification tasks are in <a href="/Valuer/Inbox">My Verification Tasks</a>.</div></div>
-}
-else
-{
-    var done = Model.Yes + Model.No;
-    var pct = Model.Total == 0 ? 0 : (int)Math.Round(done * 100.0 / Model.Total);
-    <div class="mgr-top">
-        <div>
-            <div class="mgr-eyebrow">Valuer &middot; @Model.Roll.DisplayName</div>
-            <h1>Roll <span>@Model.Roll.Name</span></h1>
-            <div class="mgr-sub">
-                Compare each property with the latest LIS (<b>@Model.LisTable</b>). <b>Yes</b> puts it on the roll now. <b>No</b> leaves it out.
-                Open until <b>@Model.Roll.CloseDate.ToString("dd MMM yyyy")</b>.
+    @if (Model == null)
+    {
+        <div class="mgr-top">
+            <div>
+                <div class="mgr-eyebrow">Valuer</div>
+                <h1>Roll <span>Verification</span></h1>
             </div>
         </div>
-        <div class="mgr-actions"><a class="mgr-btn" href="/Valuer/Inbox">Normal verification</a></div>
-    </div>
-
-    @if (TempData["Success"] != null) { <div class="mgr-alert ok"><i class="bi bi-check-circle-fill"></i> @TempData["Success"]</div> }
-    @if (TempData["Error"] != null) { <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div> }
-
-    <div class="mgr-kpis">
-        <div class="mgr-kpi"><label>My properties</label><b>@Model.Total.ToString("N0")</b></div>
-        <div class="mgr-kpi pend"><label>Pending</label><b>@Model.Pending.ToString("N0")</b></div>
-        <div class="mgr-kpi"><label>Yes (on the roll)</label><b>@Model.Yes.ToString("N0")</b></div>
-        <div class="mgr-kpi"><label>No</label><b>@Model.No.ToString("N0")</b></div>
-        <div class="mgr-kpi"><label>Done</label><b>@pct%</b></div>
-    </div>
-    <div class="mgr-progress"><div style="width:@pct%"></div></div>
-
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
-        @foreach (var f in new[] { "Pending", "Yes", "No", "All" })
+        @if (TempData["Error"] != null)
         {
-            <a class="mgr-btn @(Model.Filter == f ? "primary" : "")" href="@Tab(f)">@f</a>
+            <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div>
         }
-    </div>
+        <div class="mgr-card" style="margin-top:18px"><div class="mgr-empty">No roll is open right now. Your normal verification tasks are in <a href="/Valuer/Inbox">My Verification Tasks</a>.</div></div>
+    }
+    else
+    {
+        var done = Model.Yes + Model.No;
+        var pct = Model.Total == 0 ? 0 : (int)Math.Round(done * 100.0 / Model.Total);
+        <div class="mgr-top">
+            <div>
+                <div class="mgr-eyebrow">Valuer &middot; @Model.Roll.DisplayName</div>
+                <h1>Roll <span>@Model.Roll.Name</span></h1>
+                <div class="mgr-sub">
+                    Compare each property with the latest LIS <span class="rw-lis"><i class="bi bi-database"></i> @Model.LisTable</span>.
+                    <b>Yes</b> puts it on the roll now, <b>No</b> leaves it out. Open until <b>@Model.Roll.CloseDate.ToString("dd MMM yyyy")</b>.
+                </div>
+            </div>
+            <div class="mgr-actions"><a class="mgr-btn" href="/Valuer/Inbox"><i class="bi bi-inbox"></i> Normal verification</a></div>
+        </div>
 
-    <div class="mgr-card">
-        <header><h2>Compare with LIS</h2></header>
-        @if (Model.Rows.Count == 0)
+        @if (TempData["Success"] != null)
         {
-            <div class="mgr-empty">Nothing in this view.</div>
+            <div class="mgr-alert ok"><i class="bi bi-check-circle-fill"></i> @TempData["Success"]</div>
         }
-        else
+        @if (TempData["Error"] != null)
         {
-            <div style="overflow-x:auto">
-                <table>
-                    <thead>
-                        <tr><th>Property</th><th>Premise ID</th><th>Type in LIS</th><th>Category (week / LIS)</th><th>Market value (week)</th><th>Market value (LIS)</th><th>Decision</th></tr>
-                    </thead>
-                    <tbody>
-                    @foreach (var p in Model.Rows)
-                    {
-                        <tr>
-                            <td><strong>@p.Description</strong><div class="text-muted small">@p.Sector &middot; @p.BatchName</div></td>
-                            <td style="font-family:ui-monospace,Consolas,monospace;font-size:12px">@p.PremiseId</td>
-                            <td>
-                                @if (!p.InLis) { <span class="text-danger">Not in @Model.LisTable</span> }
-                                else { <strong>@p.LisType</strong><div class="text-muted small">@p.LisTypeDesc</div> }
-                            </td>
-                            <td>@p.Category<div class="text-muted small">@p.LisCategory</div></td>
-                            <td>@Money(p.WeekMarketValue)</td>
-                            <td class="@(p.ValueDiffers ? "text-danger fw-bold" : "")">@Money(p.LisMarketValue)@if (p.ValueDiffers) { <div class="small">differs from week</div> }</td>
-                            <td style="white-space:nowrap">
-                                <form method="post" action="/Valuer/Roll/Decide" style="display:inline">
-                                    @Html.AntiForgeryToken()
-                                    <input type="hidden" name="batchId" value="@p.BatchId" />
-                                    <input type="hidden" name="rowId" value="@p.RowId" />
-                                    <input type="hidden" name="filter" value="@Model.Filter" />
-                                    @if (p.Decision == "Pending")
-                                    {
-                                        <button class="mgr-btn primary" name="decision" value="Yes" @(p.InLis ? "" : "disabled")>Yes</button>
-                                        <button class="mgr-btn" name="decision" value="No">No</button>
+            <div class="mgr-alert bad"><i class="bi bi-exclamation-circle-fill"></i> @TempData["Error"]</div>
+        }
+
+        <div class="mgr-kpis">
+            <div class="mgr-kpi"><label>My properties</label><b>@Model.Total.ToString("N0")</b></div>
+            <div class="mgr-kpi pend"><label>Pending</label><b>@Model.Pending.ToString("N0")</b></div>
+            <div class="mgr-kpi yes"><label>Yes (on the roll)</label><b>@Model.Yes.ToString("N0")</b></div>
+            <div class="mgr-kpi no"><label>No</label><b>@Model.No.ToString("N0")</b></div>
+            <div class="mgr-kpi"><label>Done</label><b>@pct%</b></div>
+        </div>
+        <div class="rw-bar"><i style="width:@pct%"></i></div>
+
+        <div class="mgr-chips rw-tabs">
+            @foreach (var f in new[] { "Pending", "Yes", "No", "All" })
+            {
+                <a class="mgr-chip @(Model.Filter == f ? "on" : "")" href="@Tab(f)">@f</a>
+            }
+        </div>
+
+        <div class="mgr-card">
+            <header><h2>Compare with LIS</h2><small>@Model.Rows.Count shown</small></header>
+            @if (Model.Rows.Count == 0)
+            {
+                <div class="mgr-empty">Nothing in this view.</div>
+            }
+            else
+            {
+                <div style="overflow-x:auto">
+                    <table class="rw-table">
+                        <thead>
+                            <tr><th>Property</th><th>Premise ID</th><th>Type in LIS</th><th>Category</th><th class="rw-num">Market value (week)</th><th class="rw-num">Market value (LIS)</th><th>Decision</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in Model.Rows)
+                            {
+                                <tr>
+                                    <td><div class="rw-name">@p.Description</div><div class="rw-muted">@p.Sector &middot; @p.BatchName</div></td>
+                                    <td class="rw-mono">@p.PremiseId</td>
+                                    <td>
+                                        @if (!p.InLis)
+                                        {
+                                            <span class="rw-notlis">Not in @Model.LisTable</span>
+                                        }
+                                        else
+                                        {
+
+                                            <span class="rw-type">@p.LisType</span><div class="rw-muted">@p.LisTypeDesc</div>
+                                        }
+                                    </td>
+                                    <td>@p.Category<div class="rw-muted">LIS: @(string.IsNullOrEmpty(p.LisCategory) ? "-" : p.LisCategory)</div></td>
+                                    <td class="rw-num">@Money(p.WeekMarketValue)</td>
+                                    <td class="rw-num @(p.ValueDiffers ? "rw-diff" : "")">@Money(p.LisMarketValue)@if (p.ValueDiffers) {
+                                        <small>differs from week</small>
                                     }
-                                    else
-                                    {
-                                        <strong>@p.Decision</strong>
-                                        <button class="mgr-btn" name="decision" value="Pending" title="Take the decision back">Undo</button>
-                                    }
-                                </form>
-                            </td>
-                        </tr>
-                    }
+                                </td>
+                                <td>
+                                    <form method="post" action="/Valuer/Roll/Decide" class="rw-decide">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="batchId" value="@p.BatchId" />
+                                        <input type="hidden" name="rowId" value="@p.RowId" />
+                                        <input type="hidden" name="filter" value="@Model.Filter" />
+                                        @if (p.Decision == "Pending")
+                                        {
+                                            <button class="rw-yes" name="decision" value="Yes" @(p.InLis ? "" : "disabled")>Yes</button>
+                                            <button class="rw-no" name="decision" value="No">No</button>
+                                        }
+                                        else
+                                        {
+                                            <span class="rw-done @(p.Decision == "Yes" ? "yes" : "no")">@p.Decision</span>
+                                            <button class="rw-undo" name="decision" value="Pending" title="Take the decision back">Undo</button>
+                                        }
+                                    </form>
+                                </td>
+                            </tr>
+                        }
                     </tbody>
                 </table>
             </div>
