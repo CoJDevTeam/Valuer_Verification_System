@@ -143,7 +143,7 @@
                                 <div class="vi-acts">
                                     @if (r.IsBulkGroup)
                                     {
-                                            <a class="vi-view" href="/Valuer/Bulk/Details?batchId=@r.BulkBatchId&unitKey=@Uri.EscapeDataString(r.BulkUnitKey)">
+                                            <a class="vi-view" href="/Valuer/Bulk/Group/@r.ExtractRowId">
                                             <i class="bi bi-boxes"></i> Review group (@r.BulkRowCount)
                                         </a>
                                     }

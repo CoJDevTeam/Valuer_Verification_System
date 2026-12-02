@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Valuer_Verification_System.Models.ViewModels;
+using Valuer_Verification_System.Services.Valuer;
 using Valuer_Verification_System.Services.Verifications;
 
 
@@ -11,10 +12,34 @@ namespace Valuer_Verification_System.Controllers
     public sealed class ValuerBulkController : Controller
     {
         private readonly IValuerBulkVerificationService _bulk;
+        private readonly IWeekRowStore _weekRows;
 
-        public ValuerBulkController(IValuerBulkVerificationService bulk)
+        public ValuerBulkController(IValuerBulkVerificationService bulk, IWeekRowStore weekRows)
         {
             _bulk = bulk;
+            _weekRows = weekRows;
+        }
+
+        [HttpGet("Group/{rowId:int}")]
+        public async Task<IActionResult> Group(int rowId, CancellationToken ct)
+        {
+            var username = GetUsername();
+            var row = await _weekRows.GetRowAsync(rowId, username, ct);
+
+            if (row is null || string.IsNullOrWhiteSpace(row.UnitKey))
+            {
+                TempData["Error"] = "That property group was not found in your allocation.";
+                return Redirect("/Valuer/Inbox");
+            }
+
+            var vm = await _bulk.GetDetailsAsync(row.BatchId, row.UnitKey.Trim(), username, ct);
+            if (vm is null)
+            {
+                TempData["Error"] = "The group could not be loaded.";
+                return Redirect("/Valuer/Inbox");
+            }
+
+            return View("Details", vm);
         }
 
         [HttpGet("")]
@@ -44,7 +69,10 @@ namespace Valuer_Verification_System.Controllers
                 ct);
 
             if (vm is null)
-                return NotFound();
+            {
+                TempData["Error"] = "That property group was not found in your allocation.";
+                return Redirect("/Valuer/Inbox");
+            }
 
             return View(vm);
         }
