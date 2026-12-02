@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -32,6 +32,7 @@ namespace Valuer_Verification_System.Controllers
         private readonly ExtractInboxSettings _settings;
         private readonly EmailSettings _emailCfg;
         private readonly IAppMode _mode;
+        private readonly IDataQaService _dataQa;
 
         public ExtractIntakeController(
             VvsDbContext db,
@@ -44,8 +45,10 @@ namespace Valuer_Verification_System.Controllers
             IExtractApprovalNotificationService approvalNotify,
             IOptions<ExtractInboxSettings> settings,
             IOptions<EmailSettings> emailCfg,
-            IAppMode mode)
+            IAppMode mode,
+            IDataQaService dataQa)
         {
+            _dataQa = dataQa;
             _mode = mode;
             _db = db;
             _config = config;
@@ -297,7 +300,10 @@ namespace Valuer_Verification_System.Controllers
             vm.Steps.Reverse();
 
             if (!string.IsNullOrWhiteSpace(vm.CleanWeekTableName) && vm.IsCleaned)
+            {
                 vm.Summary = await TryGetSummaryAsync(vm.CleanWeekTableName!, ct);
+                vm.DataQa = await TryGetQaAsync(batchId, ct);
+            }
 
             return View(vm);
         }
@@ -346,6 +352,20 @@ namespace Valuer_Verification_System.Controllers
                         message += $" {_mode.Label.ToUpperInvariant()}: rows allocated for verifying ({string.Join(", ", parts)}).";
                     }
 
+                    // Data QA straight after the clean: checks the stored procedures ran and the key columns are filled,
+                    // and saves the PDF next to the extract.
+                    try
+                    {
+                        var qa = await _dataQa.RunAsync(batchId, by, ct);
+                        message += qa.Passed
+                            ? $" Data QA passed{(qa.Warnings > 0 ? $" with {qa.Warnings} warning(s)" : "")}; the PDF is saved next to the extract."
+                            : $" Data QA FAILED ({qa.Fails} check(s)). Open the checklist below before going on.";
+                    }
+                    catch (Exception qex)
+                    {
+                        message += " Data QA could not run: " + qex.Message;
+                    }
+
                     TempData["ExtractIntakeSuccess"] = message;
                 }
             }
@@ -372,7 +392,10 @@ namespace Valuer_Verification_System.Controllers
             vm.QaManagerEmail = _emailCfg.NoticeQaManagerEmail;
 
             if (!string.IsNullOrWhiteSpace(vm.CleanWeekTableName) && vm.IsCleaned)
+            {
                 vm.Summary = await TryGetSummaryAsync(vm.CleanWeekTableName!, ct);
+                vm.DataQa = await TryGetQaAsync(batchId, ct);
+            }
 
             return View(vm);
         }
@@ -390,7 +413,11 @@ namespace Valuer_Verification_System.Controllers
                 if (batch is null)
                     return NotFound();
 
-                if (batch.ProjectManagerNotifiedAtUtc != null)
+                if (batch.ProjectManagerNotifiedAtUtc == null && !await _dataQa.CanContinueAsync(batchId, ct))
+                {
+                    TempData["ExtractIntakeError"] = "Run the Data QA checklist first. The managers are only emailed after it passes (or the failed checks are accepted with a reason).";
+                }
+                else if (batch.ProjectManagerNotifiedAtUtc != null)
                 {
                     TempData["ExtractIntakeSuccess"] = "The managers were already emailed for this extract.";
                 }
@@ -407,6 +434,74 @@ namespace Valuer_Verification_System.Controllers
             }
 
             return RedirectToAction(nameof(Notify), new { batchId });
+        }
+
+        // ═════════════════════════════════════════════════════════════════════
+        // DATA QA checklist (after the clean, before the managers are emailed)
+        // ═════════════════════════════════════════════════════════════════════
+
+        [HttpPost("/ExtractIntake/DataQa/{batchId:int}/Run")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DataQaRun(int batchId, string? returnTo, CancellationToken ct)
+        {
+            if (!IsDataTeamUser())
+                return Forbid();
+
+            try
+            {
+                var qa = await _dataQa.RunAsync(batchId, User.Identity?.Name ?? "data-team", ct);
+                TempData[qa.Passed ? "ExtractIntakeSuccess" : "ExtractIntakeError"] = qa.Passed
+                    ? $"Data QA passed{(qa.Warnings > 0 ? $" with {qa.Warnings} warning(s)" : "")}. The PDF is saved next to the extract."
+                    : $"Data QA failed: {qa.Fails} check(s). Fix the data and run it again, or accept the failures with a reason.";
+            }
+            catch (Exception ex)
+            {
+                TempData["ExtractIntakeError"] = "Data QA could not run: " + ex.Message;
+            }
+
+            return QaReturn(batchId, returnTo);
+        }
+
+        [HttpPost("/ExtractIntake/DataQa/{batchId:int}/Accept")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DataQaAccept(int batchId, string? reason, string? returnTo, CancellationToken ct)
+        {
+            if (!IsDataTeamUser())
+                return Forbid();
+
+            try
+            {
+                await _dataQa.AcceptAsync(batchId, User.Identity?.Name ?? "data-team", reason ?? "", ct);
+                TempData["ExtractIntakeSuccess"] = "The failed checks were accepted with your reason. You can email the managers now.";
+            }
+            catch (Exception ex)
+            {
+                TempData["ExtractIntakeError"] = ex.Message;
+            }
+
+            return QaReturn(batchId, returnTo);
+        }
+
+        [HttpGet("/ExtractIntake/DataQa/{batchId:int}/Pdf")]
+        public async Task<IActionResult> DataQaPdf(int batchId, CancellationToken ct)
+        {
+            var qa = await _dataQa.LatestAsync(batchId, ct);
+            if (qa?.PdfPath is null || !System.IO.File.Exists(qa.PdfPath))
+                return NotFound("The Data QA PDF was not found. Run the Data QA again.");
+
+            var bytes = await System.IO.File.ReadAllBytesAsync(qa.PdfPath, ct);
+            return File(bytes, "application/pdf", Path.GetFileName(qa.PdfPath));
+        }
+
+        private IActionResult QaReturn(int batchId, string? returnTo)
+            => string.Equals(returnTo, "Notify", StringComparison.OrdinalIgnoreCase)
+                ? RedirectToAction(nameof(Notify), new { batchId })
+                : RedirectToAction(nameof(Clean), new { batchId });
+
+        private async Task<DataQaResult?> TryGetQaAsync(int batchId, CancellationToken ct)
+        {
+            try { return await _dataQa.LatestAsync(batchId, ct); }
+            catch { return null; }
         }
 
         // ── progress (kept for scripts that poll it) ─────────────────────────
@@ -624,6 +719,7 @@ namespace Valuer_Verification_System.Controllers
 
         public List<ExtractStepAuditVm> Steps { get; set; } = new();
         public WeekTableSummary? Summary { get; set; }
+        public DataQaResult? DataQa { get; set; }
 
         public bool Failed =>
             string.Equals(ExtractCleaningStatus, "Failed", StringComparison.OrdinalIgnoreCase);
@@ -632,6 +728,14 @@ namespace Valuer_Verification_System.Controllers
             ExtractCleanedAtUtc != null &&
             !string.IsNullOrWhiteSpace(CleanWeekTableName) &&
             !Failed;
+    }
+
+    public sealed class DataQaPanelVm
+    {
+        public int BatchId { get; set; }
+        public DataQaResult? Result { get; set; }
+        public bool CanRun { get; set; }
+        public string ReturnTo { get; set; } = "Clean";
     }
 
     public sealed class ExtractStepAuditVm

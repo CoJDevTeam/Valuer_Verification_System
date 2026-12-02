@@ -22,11 +22,14 @@ namespace Valuer_Verification_System.Services.Upload
         private readonly IExtractCleaningService _cleaning;
         private readonly Valuer_Verification_System.Services.Notice.IWeekTableSummaryService _weekSummary;
         private readonly Valuer_Verification_System.Infrastructure.Configuration.EmailSettings _emailCfg;
+        private readonly Valuer_Verification_System.Services.Notice.IDataQaService _dataQa;
 
         public ExtractUploadService(VvsDbContext db, IStorageService storage, IEmailService email, IExtractCleaningService cleaning,
             Valuer_Verification_System.Services.Notice.IWeekTableSummaryService weekSummary,
-            Microsoft.Extensions.Options.IOptions<Valuer_Verification_System.Infrastructure.Configuration.EmailSettings> emailOpt)
+            Microsoft.Extensions.Options.IOptions<Valuer_Verification_System.Infrastructure.Configuration.EmailSettings> emailOpt,
+            Valuer_Verification_System.Services.Notice.IDataQaService dataQa)
         {
+            _dataQa = dataQa;
             _weekSummary = weekSummary;
             _emailCfg = emailOpt.Value;
             _db = db;
@@ -158,6 +161,10 @@ namespace Valuer_Verification_System.Services.Upload
 
             if (!Valuer_Verification_System.Infrastructure.CleaningStatus.IsDone(batch.ExtractCleaningStatus, batch.ExtractCleanedAtUtc))
                 throw new InvalidOperationException("Extract cleaning was not completed successfully.");
+
+            // The Data QA checklist must have passed (or the failures accepted with a reason).
+            if (!await _dataQa.CanContinueAsync(batchId, ct))
+                throw new InvalidOperationException("The Data QA checklist has not passed for this extract. Run it on the Clean page first.");
 
             // Project Manager must approve before Sector Managers are notified.
             if (batch.ProjectManagerApprovedAtUtc == null)

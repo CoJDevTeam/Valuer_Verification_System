@@ -103,6 +103,7 @@ builder.Services.AddScoped<INoticeSendService, NoticeSendService>();
 builder.Services.AddScoped<INoticeQaService,NoticeQaService>();
 
 builder.Services.AddScoped<INoticeCleaningService, NoticeCleaningService>();
+builder.Services.AddScoped<IDataQaService, DataQaService>();
 builder.Services.AddScoped<IWeekTableSummaryService, WeekTableSummaryService>();
 builder.Services.Configure<Valuer_Verification_System.Infrastructure.Configuration.AppModeSettings>(
     builder.Configuration.GetSection(Valuer_Verification_System.Infrastructure.Configuration.AppModeSettings.SectionName));

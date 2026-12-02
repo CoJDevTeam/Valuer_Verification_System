@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Infrastructure.Configuration;
@@ -19,13 +19,16 @@ namespace Valuer_Verification_System.Services.Upload
         private readonly IEmailService _email;
         private readonly EmailSettings _emailCfg;
         private readonly IWeekTableSummaryService _summary;
+        private readonly IDataQaService _dataQa;
 
         public ExtractApprovalNotificationService(
             VvsDbContext db,
             IEmailService email,
             IOptions<EmailSettings> emailCfg,
-            IWeekTableSummaryService summary)
+            IWeekTableSummaryService summary,
+            IDataQaService dataQa)
         {
+            _dataQa = dataQa;
             _summary = summary;
             _db = db;
             _email = email;
@@ -47,6 +50,11 @@ namespace Valuer_Verification_System.Services.Upload
             // Send once only.
             if (batch.ProjectManagerNotifiedAtUtc != null)
                 return;
+
+            // The Data QA checklist must have passed (or the failures were accepted with a reason) before anyone is emailed.
+            var qa = await _dataQa.LatestAsync(batchId, ct);
+            if (qa is null || !qa.CanContinue)
+                throw new InvalidOperationException("The Data QA checklist has not passed. Run it on the Clean page first.");
 
             if (string.IsNullOrWhiteSpace(_emailCfg.ProjectManagerEmail))
                 throw new InvalidOperationException("Email:ProjectManagerEmail is missing in appsettings.");
@@ -167,6 +175,7 @@ namespace Valuer_Verification_System.Services.Upload
                 {DetailRow("Clean Week Table", batch.CleanWeekTableName ?? "")}
                 {DetailRow("Cleaned At", $"{batch.ExtractCleanedAtUtc:yyyy-MM-dd HH:mm} UTC")}
                 {DetailRow("Cleaning Details", batch.ExtractCleaningMessage ?? "")}
+                {DetailRow("Data QA", qa.Passed ? $"Passed ({qa.Warnings} warning(s)) - PDF attached" : $"{qa.Fails} check(s) failed, accepted by {qa.AcceptedBy} - PDF attached")}
                 {DetailRow("Cleaned At", $"{batch.ExtractCleanedAtUtc:yyyy-MM-dd HH:mm} UTC")}
                 {DetailRow("Total Properties", $"{totalProperties:N0}")}
                 {DetailRow("Total Rows", $"{totalRows:N0}")}
@@ -231,6 +240,15 @@ Review and notify Sector Managers:
                 BodyHtml = html,
                 BodyText = text
             };
+
+            // QA PDF goes with the email (it is also kept next to the extract).
+            if (!string.IsNullOrWhiteSpace(qa.PdfPath) && File.Exists(qa.PdfPath))
+                req.Attachments.Add(new EmailAttachment
+                {
+                    FileName = Path.GetFileName(qa.PdfPath),
+                    ContentType = "application/pdf",
+                    Content = await File.ReadAllBytesAsync(qa.PdfPath, ct)
+                });
 
             var extract = await _db.ExtractFiles
                 .AsNoTracking()

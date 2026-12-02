@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
@@ -13,12 +13,15 @@ namespace Valuer_Verification_System.Controllers
         private readonly VvsDbContext _db;
         private readonly IExtractUploadService _uploadService;
         private readonly IWeekTableSummaryService _summary;
+        private readonly IDataQaService _dataQa;
 
         public ExtractApprovalController(
             VvsDbContext db,
             IExtractUploadService uploadService,
-            IWeekTableSummaryService summary)
+            IWeekTableSummaryService summary,
+            IDataQaService dataQa)
         {
+            _dataQa = dataQa;
             _summary = summary;
             _db = db;
             _uploadService = uploadService;
@@ -122,7 +125,8 @@ namespace Valuer_Verification_System.Controllers
                 ManagersNotifiedAtUtc = batch.ManagersNotifiedAtUtc,
                 ManagersNotifiedBy = batch.ManagersNotifiedBy,
                 Sectors = sectorSummary,
-                UnmatchedValuers = unmatchedValuers
+                UnmatchedValuers = unmatchedValuers,
+                DataQa = await _dataQa.LatestAsync(batchId, ct)
             };
 
             return View(vm);
@@ -150,6 +154,12 @@ namespace Valuer_Verification_System.Controllers
             if (!Valuer_Verification_System.Infrastructure.CleaningStatus.IsDone(batch.ExtractCleaningStatus, batch.ExtractCleanedAtUtc))
             {
                 TempData["ApprovalError"] = "Extract cleaning is not completed successfully.";
+                return RedirectToAction(nameof(Batch), new { batchId });
+            }
+
+            if (!await _dataQa.CanContinueAsync(batchId, ct))
+            {
+                TempData["ApprovalError"] = "The Data QA checklist has not passed for this extract, so the Sector Managers cannot be notified yet.";
                 return RedirectToAction(nameof(Batch), new { batchId });
             }
 
@@ -213,6 +223,8 @@ namespace Valuer_Verification_System.Controllers
 
         public DateTime? ManagersNotifiedAtUtc { get; set; }
         public string? ManagersNotifiedBy { get; set; }
+
+        public Valuer_Verification_System.Services.Notice.DataQaResult? DataQa { get; set; }
 
         public List<ExtractApprovalSectorVm> Sectors { get; set; } = new();
         public List<ExtractApprovalUnmatchedVm> UnmatchedValuers { get; set; } = new();
