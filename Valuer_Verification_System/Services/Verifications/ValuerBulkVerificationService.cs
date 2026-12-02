@@ -197,7 +197,8 @@ namespace Valuer_Verification_System.Services.Verifications
             username = Normalize(username);
             unitKey = Normalize(unitKey);
 
-            var rows = (await _weekRows.LoadForValuerAsync(username, batchId, null, ct))
+            // batchId 0 / missing: search every batch the valuer has (the rows tell us the batch).
+            var rows = (await _weekRows.LoadForValuerAsync(username, batchId > 0 ? batchId : null, null, ct))
                 .Where(x => x.UnitKey != null && x.UnitKey.Trim() == unitKey)
                 .OrderBy(x => x.UnitNo)
                 .ThenBy(x => x.ValuationKey)
@@ -247,6 +248,8 @@ namespace Valuer_Verification_System.Services.Verifications
                 distinctLegalAreas == 1 &&
                 pending > 0 &&
                 no == 0;
+
+            batchId = rows[0].BatchId;
 
             return new ValuerBulkDetailsVm
             {

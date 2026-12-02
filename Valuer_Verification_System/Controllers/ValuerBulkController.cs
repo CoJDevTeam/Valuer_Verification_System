@@ -28,14 +28,14 @@ namespace Valuer_Verification_System.Controllers
 
             if (row is null || string.IsNullOrWhiteSpace(row.UnitKey))
             {
-                TempData["Error"] = "That property group was not found in your allocation.";
+                TempData["Error"] = $"[Group] Row {rowId} not found for user '{username}' (row found: {(row is not null)}, unit key: '{row?.UnitKey}').";
                 return Redirect("/Valuer/Inbox");
             }
 
             var vm = await _bulk.GetDetailsAsync(row.BatchId, row.UnitKey.Trim(), username, ct);
             if (vm is null)
             {
-                TempData["Error"] = "The group could not be loaded.";
+                TempData["Error"] = $"[Group] Row {rowId} found (batch {row.BatchId}, unit key '{row.UnitKey}') but no group rows loaded for user '{username}'.";
                 return Redirect("/Valuer/Inbox");
             }
 
@@ -56,21 +56,21 @@ namespace Valuer_Verification_System.Controllers
         }
         [HttpGet("Details")]
         public async Task<IActionResult> Details(
-            int batchId,
+            int? batchId,
             string unitKey,
             CancellationToken ct)
         {
             var username = GetUsername();
 
             var vm = await _bulk.GetDetailsAsync(
-                batchId,
+                batchId ?? 0,
                 unitKey,
                 username,
                 ct);
 
             if (vm is null)
             {
-                TempData["Error"] = "That property group was not found in your allocation.";
+                TempData["Error"] = $"[Details] No rows for batch {batchId}, unit key '{unitKey}', user '{username}'.";
                 return Redirect("/Valuer/Inbox");
             }
 
@@ -113,9 +113,10 @@ namespace Valuer_Verification_System.Controllers
             // Keep the full domain-qualified username (e.g. "JOBURG\10112533")
             // because ExtractRows.Username is stored in that format by the cleaning SP.
             // Stripping the domain caused every bulk query to return zero rows.
+            // Same value the Inbox uses (User.Identity.Name), otherwise the group page finds no rows.
             return (
-                User.FindFirst("Username")?.Value ??
                 User.Identity?.Name ??
+                User.FindFirst("Username")?.Value ??
                 ""
             ).Trim();
         }
