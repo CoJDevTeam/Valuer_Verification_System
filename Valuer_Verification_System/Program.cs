@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Domain.Dates;
@@ -129,6 +129,8 @@ builder.Services.AddScoped<IValuerBulkVerificationService, ValuerBulkVerificatio
 builder.Services.AddScoped<INotificationService,NotificationService>();
 
 builder.Services.AddScoped<INotificationReminderJob,NotificationReminderJob>();
+builder.Services.Configure<Valuer_Verification_System.Infrastructure.Configuration.ReminderSettings>(
+    builder.Configuration.GetSection(Valuer_Verification_System.Infrastructure.Configuration.ReminderSettings.SectionName));
 
 builder.Services.AddHostedService<NotificationHostedService>();
 

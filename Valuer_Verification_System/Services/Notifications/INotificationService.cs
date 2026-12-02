@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Models.Data;
 
@@ -40,6 +40,8 @@ public sealed class NotificationService : INotificationService
         catch (DbUpdateException)
         {
             // Duplicate based on unique index -> ignore.
+            // Detach it, otherwise the next SaveChanges on this context tries the same insert again and fails.
+            _db.Entry(n).State = EntityState.Detached;
             return 0;
         }
     }
