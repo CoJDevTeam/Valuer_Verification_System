@@ -595,11 +595,18 @@ namespace Valuer_Verification_System.Services.Notice
                     Message = steps.Error ?? "Import cleaning failed."
                 };
 
+            // Fill everything now (dates, SAP address and e-mail, scheme info, flags, final mappings),
+            // so nothing is left to populate on send day. The valuers are already allocated and are not touched again.
+            var fill = await RunWeekStepsAsync(batch, tableName, "SEND", by, lisTable, sapTable, ct);
+            var fillNote = fill.Success
+                ? ""
+                : $" The notice fields (address, e-mail, dates) did not finish: {fill.Error} Fix it and run Step 2 again; the Data QA lists the empty columns.";
+
             batch.ExtractCleanedAtUtc = DateTime.UtcNow;
             batch.ExtractCleanedBy = by;
             batch.ExtractCleaningStatus = "Cleaned";
             batch.ExtractCleaningMessage =
-                $"Week table {tableName} created with {copied:N0} rows. Import steps done (sector, valuer from the township list, trim). Send-day cleaning pending.";
+                $"Week table {tableName} created with {copied:N0} rows. All cleaning steps done (sector, valuer from the township list, dates, SAP address and e-mail, trim).{fillNote}";
             batch.UpdatedBy = by;
             batch.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);

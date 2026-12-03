@@ -111,6 +111,12 @@ namespace Valuer_Verification_System.Services.Notice
             ("SECTOR",        new[] { "SECTOR" }),
             ("VALUER",        new[] { "VALUER" }),
             ("Username",      new[] { "Username" }),
+            // filled by the cleaning steps at import, so the notice can be sent without populating anything again
+            ("PROPERTY_DESCRIPTION", new[] { "PROPERTY_DESCRIPTION" }),
+            ("OwnerS_Name",          new[] { "OwnerS_Name", "OWNER_NAME" }),
+            ("LETTER_DATE",          new[] { "LETTER_DATE" }),
+            ("REVIEW_OPEN_DATE",     new[] { "REVIEW_OPEN_DATE" }),
+            ("REVIEW_CLOSE_DATE",    new[] { "REVIEW_CLOSE_DATE" }),
         };
 
         // Should be filled; a gap is a warning, not a stop.
@@ -122,21 +128,26 @@ namespace Valuer_Verification_System.Services.Notice
             ("MARKET_VALUE",    new[] { "MARKET_VALUE" }),
             ("VALUATION_DATE",  new[] { "VALUATION_DATE" }),
             ("SendNotices",     new[] { "SendNotices", "SEND_NOTICES", "SendNotice", "SEND_NOTICE", "SEND NOTICE?" }),
+            ("PREMISE_ID",      new[] { "PREMISE_ID" }),
+            ("UNIT_TYPE",       new[] { "UNIT_TYPE" }),
+            ("PREMISE_ADDRESS", new[] { "PREMISE_ADDRESS" }),
         };
 
-        // Filled by the send-day stored procedures. Shown for information, never a failure on Monday.
+        // Other notice columns. Not every property has them (a company has no e-mail, a freehold erf has no scheme),
+        // so they are shown for information and never stop the run.
         private static readonly (string Label, string[] Alts)[] SendDay =
         {
-            ("PREMISE_ID",            new[] { "PREMISE_ID" }),
             ("ERF",                   new[] { "ERF" }),
-            ("UNIT_TYPE",             new[] { "UNIT_TYPE" }),
-            ("PROPERTY_DESCRIPTION",  new[] { "PROPERTY_DESCRIPTION" }),
-            ("OwnerS_Name",           new[] { "OwnerS_Name", "OWNER_NAME" }),
             ("ADDR1",                 new[] { "ADDR1" }),
-            ("PREMISE_ADDRESS",       new[] { "PREMISE_ADDRESS" }),
-            ("LIS_STREET_ADDRESS",    new[] { "LIS_STREET_ADDRESS" }),
+            ("ADDR2",                 new[] { "ADDR2" }),
+            ("EMAIL_IND",             new[] { "EMAIL_IND" }),
             ("EMAIL_ADDR",            new[] { "EMAIL_ADDR" }),
+            ("LIS_STREET_ADDRESS",    new[] { "LIS_STREET_ADDRESS" }),
+            ("PHYSICAL_ADDRESS",      new[] { "PHYSICAL_ADDRESS" }),
             ("COJ_OWNED",             new[] { "COJ_OWNED" }),
+            ("USABLE",                new[] { "USABLE" }),
+            ("SCHEME_NAME_DESC",      new[] { "SCHEME_NAME_DESC" }),
+            ("SAP_DATA",              new[] { "SAP_DATA" }),
         };
 
         private readonly VvsDbContext _db;
@@ -226,13 +237,13 @@ namespace Valuer_Verification_System.Services.Notice
 
             // 3. the stored procedures that ran (IMPORT phase, newest result per step)
             var audit = await _db.CleaningStepAudits.AsNoTracking()
-                .Where(x => x.BatchId == batchId && x.StepName.StartsWith("IMPORT:"))
-                .OrderByDescending(x => x.Id).Take(60).ToListAsync(ct);
+                .Where(x => x.BatchId == batchId && (x.StepName.StartsWith("IMPORT:") || x.StepName.StartsWith("SEND:")))
+                .OrderByDescending(x => x.Id).Take(150).ToListAsync(ct);
 
             foreach (var g in audit.GroupBy(x => x.StepName).Select(g => g.First()).OrderBy(x => x.Id))
                 r.Steps.Add(new DataQaStep
                 {
-                    Step = g.StepName[7..],
+                    Step = g.StepName[(g.StepName.IndexOf(':') + 1)..],
                     Success = g.Success,
                     Rows = g.RowsAffected,
                     Seconds = (g.DurationMs ?? 0) / 1000m,
@@ -290,7 +301,7 @@ namespace Valuer_Verification_System.Services.Notice
                     col.Filled = filledCounts.GetValueOrDefault(p.Label);
                     if (col.Blank == 0) col.Status = "Pass";
                     else col.Status = p.Level == "Required" ? "Fail" : p.Level == "Expected" ? "Warn" : "Info";
-                    if (p.Level == "SendDay") col.Note = "Filled on send day";
+                    if (p.Level == "SendDay") col.Note = "Not every property has this";
                 }
                 r.Columns.Add(col);
 
@@ -300,6 +311,19 @@ namespace Valuer_Verification_System.Services.Notice
                 else
                     Add(r, "Key columns", $"{p.Label} is filled on every row", col.Status,
                         col.Blank == 0 ? $"All {col.Total:N0} rows are filled." : $"{col.Blank:N0} of {col.Total:N0} rows are blank ({col.Percent}% filled).");
+            }
+
+            // 4a. every row must be reachable: an e-mail address, or a postal address
+            var cAddr = Col("ADDR1"); var cMail = Col("EMAIL_ADDR");
+            if (cAddr != null || cMail != null)
+            {
+                var cond = string.Join(" AND ", new[] { cAddr, cMail }.Where(x => x != null).Select(x => Blank(x!)));
+                await using var c = conn.CreateCommand();
+                c.CommandText = $"SELECT COUNT(*) FROM {table} WHERE {cond}";
+                var unreachable = Convert.ToInt32(await c.ExecuteScalarAsync(ct));
+                Add(r, "Key columns", "Every row has an e-mail or a postal address", unreachable == 0 ? "Pass" : "Fail",
+                    unreachable == 0 ? "Every row can be served."
+                                     : $"{unreachable:N0} row(s) have no e-mail and no postal address. Check the SAP statements table used by the cleaning (the newest SAP_Statements_YYYY_MM).");
             }
 
             // 4b. township allocation: every town must have a verifier who is linked to a UserManagement user
@@ -635,8 +659,8 @@ CREATE TABLE dbo.DataQaRun (
                         });
 
                     // 3. column population
-                    ColumnTable(col, "3. Key columns (must be filled before the valuers start)", r.Columns.Where(c => c.Level != "SendDay").ToList());
-                    ColumnTable(col, "4. Send-day columns (filled later by the send-day stored procedures - for information)", r.Columns.Where(c => c.Level == "SendDay").ToList());
+                    ColumnTable(col, "3. Key columns (must be filled before the valuers start and before the notices are sent)", r.Columns.Where(c => c.Level != "SendDay").ToList());
+                    ColumnTable(col, "4. Other notice columns (for information)", r.Columns.Where(c => c.Level == "SendDay").ToList());
 
                     // 5. sectors
                     col.Item().Text("5. Sectors, valuers and managers").FontSize(10).SemiBold();
