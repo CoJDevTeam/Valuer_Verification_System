@@ -18,7 +18,6 @@ namespace Valuer_Verification_System.Services.Notice
     {
         private readonly VvsDbContext _db;
         private readonly IConfiguration _config;
-        private readonly ITownshipAllocationService _townships;
 
         private static readonly string[] _steps =
          {
@@ -41,11 +40,10 @@ namespace Valuer_Verification_System.Services.Notice
 
         public IReadOnlyList<string> StepNames => _steps;
 
-        public NoticeCleaningService(VvsDbContext db, IConfiguration config, ITownshipAllocationService townships)
+        public NoticeCleaningService(VvsDbContext db, IConfiguration config)
         {
             _db = db;
             _config = config;
-            _townships = townships;
         }
 
         // ── Table name builder ────────────────────────────────────────────────
@@ -597,53 +595,11 @@ namespace Valuer_Verification_System.Services.Notice
                     Message = steps.Error ?? "Import cleaning failed."
                 };
 
-            // Valuer by township: the township list decides who verifies, linked to the UserManagement user.
-            var townshipNote = "";
-            {
-                var started = DateTime.UtcNow;
-                try
-                {
-                    var ta = await _townships.ApplyToWeekTableAsync(tableName, ct);
-                    townshipNote = " " + ta.Message;
-                    _db.CleaningStepAudits.Add(new CleaningStepAudit
-                    {
-                        BatchId = batch.Id,
-                        StepName = "IMPORT:TownshipAllocation",
-                        StartedAtUtc = started,
-                        FinishedAtUtc = DateTime.UtcNow,
-                        DurationMs = (long)(DateTime.UtcNow - started).TotalMilliseconds,
-                        Success = ta.ListImported,
-                        RowsAffected = ta.RowsAllocated,
-                        Message = ta.Message,
-                        ErrorMessage = ta.ListImported ? null : ta.Message,
-                        CreatedAt = DateTime.UtcNow
-                    });
-                }
-                catch (Exception tex)
-                {
-                    townshipNote = " Township allocation failed: " + tex.Message;
-                    _db.CleaningStepAudits.Add(new CleaningStepAudit
-                    {
-                        BatchId = batch.Id,
-                        StepName = "IMPORT:TownshipAllocation",
-                        StartedAtUtc = started,
-                        FinishedAtUtc = DateTime.UtcNow,
-                        DurationMs = (long)(DateTime.UtcNow - started).TotalMilliseconds,
-                        Success = false,
-                        RowsAffected = 0,
-                        Message = "Township allocation failed.",
-                        ErrorMessage = tex.Message,
-                        CreatedAt = DateTime.UtcNow
-                    });
-                }
-                await _db.SaveChangesAsync(ct);
-            }
-
             batch.ExtractCleanedAtUtc = DateTime.UtcNow;
             batch.ExtractCleanedBy = by;
             batch.ExtractCleaningStatus = "Cleaned";
             batch.ExtractCleaningMessage =
-                $"Week table {tableName} created with {copied:N0} rows. Import steps done (sector, valuer, trim). Send-day cleaning pending.{townshipNote}";
+                $"Week table {tableName} created with {copied:N0} rows. Import steps done (sector, valuer from the township list, trim). Send-day cleaning pending.";
             batch.UpdatedBy = by;
             batch.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);

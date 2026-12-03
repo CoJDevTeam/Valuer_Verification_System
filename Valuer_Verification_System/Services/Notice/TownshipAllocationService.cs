@@ -274,6 +274,8 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
         }
 
         // ── apply to a week table ─────────────────────────────────────────
+        // The allocation itself is done in SQL by sp_VVS_WT_Clean_ResolveUsername (step ResolveUsername of
+        // sp_VVS_WT_RunSteps). This runs only that step again, then reads the result back for the Townships page.
         public async Task<TownshipApplyResult> ApplyToWeekTableAsync(string weekTable, CancellationToken ct)
         {
             await EnsureTablesAsync(ct);
@@ -285,93 +287,75 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
             if (!SafeName.IsMatch(name)) throw new InvalidOperationException("Invalid week table name.");
             var table = $"[SECTION_78_NOTICE].[dbo].[{name}]";
 
-            var townRows = await LoadTownsAsync(ct);
-            res.TownsInList = townRows.Count;
-            res.ListImported = townRows.Count > 0;
+            res.TownsInList = await TownCountAsync(ct);
+            res.ListImported = res.TownsInList > 0;
             if (!res.ListImported)
             {
                 res.Message = $"The township table dbo.{TableName} is missing or empty, so no valuer was allocated.";
                 return res;
             }
 
-            var list = townRows.ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
-            var links = (await VerifiersAsync(ct)).ToDictionary(v => NameKey(v.VerifierName), StringComparer.OrdinalIgnoreCase);
-
             var conn = _db.Database.GetDbConnection();
             if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
 
-            var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int batchId;
             await using (var c = conn.CreateCommand())
             {
-                c.CommandText = "SELECT name FROM [SECTION_78_NOTICE].sys.columns WHERE object_id = OBJECT_ID(@t)";
-                P(c, "@t", table);
-                await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct)) cols.Add(rd.GetString(0));
+                c.CommandText = $"SELECT TOP 1 BatchId FROM {table}";
+                var o = await c.ExecuteScalarAsync(ct);
+                if (o == null || o == DBNull.Value) { res.Message = "The week table has no rows."; return res; }
+                batchId = Convert.ToInt32(o);
             }
-            foreach (var need in new[] { "TOWN_NAME_DESC", "VALUER", "Username", "SECTOR" })
-                if (!cols.Contains(need)) throw new InvalidOperationException($"Column {need} is missing in {name}.");
 
-            // keep the valuer the extract came with (LIS) before VALUER is overwritten
-            if (!cols.Contains("LIS_VALUER"))
-            {
-                await ExecAsync($"ALTER TABLE {table} ADD [LIS_VALUER] nvarchar(200) NULL;", ct);
-                cols.Add("LIS_VALUER");
-            }
-            await ExecAsync($"UPDATE {table} SET [LIS_VALUER] = [VALUER] WHERE [LIS_VALUER] IS NULL;", ct);
-
-            var towns = new List<(string Town, int Rows)>();
             await using (var c = conn.CreateCommand())
             {
-                c.CommandText = $"SELECT LTRIM(RTRIM(ISNULL(TOWN_NAME_DESC, N''))), COUNT(*) FROM {table} GROUP BY LTRIM(RTRIM(ISNULL(TOWN_NAME_DESC, N'')))";
+                c.CommandText = "sp_VVS_WT_RunSteps";
+                c.CommandType = CommandType.StoredProcedure;
+                c.CommandTimeout = 600;
+                P(c, "@WeekTable", name);
+                P(c, "@BatchId", batchId);
+                P(c, "@Phase", "USER");                       // only the ResolveUsername step
                 await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct)) towns.Add((rd.GetString(0), rd.GetInt32(1)));
+                while (await rd.ReadAsync(ct))
+                {
+                    var status = rd.GetString(2);
+                    if (!status.Equals("OK", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(rd.IsDBNull(3) ? "ResolveUsername failed." : rd.GetString(3));
+                }
             }
 
-            var hasEmail = cols.Contains("ResolvedValuerEmail");
-            var notInList = new List<string>(); var notLinked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var (town, rows) in towns)
+            await using (var c = conn.CreateCommand())
             {
-                TownRow? hit = null;
-                if (!list.TryGetValue(TownKey(town), out hit))
-                    list.TryGetValue(TownKey(ExtSuffix.Replace(town, "")), out hit);          // NORTH RIDING EXT.11 -> NORTH RIDING
-
-                string username = "", valuer = "Unassigned", email = ""; string? sector = null;
-                if (hit == null || string.IsNullOrWhiteSpace(hit.Verifier))
+                c.CommandText = $"SELECT SUM(CASE WHEN ValuerMatchStatus = 'Matched' THEN 1 ELSE 0 END), SUM(CASE WHEN ValuerMatchStatus = 'Matched' THEN 0 ELSE 1 END) FROM {table}";
+                await using var rd = await c.ExecuteReaderAsync(ct);
+                if (await rd.ReadAsync(ct))
                 {
-                    notInList.Add(town); res.RowsUnassigned += rows;
+                    res.RowsAllocated = rd.IsDBNull(0) ? 0 : Convert.ToInt32(rd.GetValue(0));
+                    res.RowsUnassigned = rd.IsDBNull(1) ? 0 : Convert.ToInt32(rd.GetValue(1));
                 }
-                else
-                {
-                    sector = hit.Sector;
-                    if (links.TryGetValue(NameKey(hit.Verifier), out var l) && l.Linked)
-                    {
-                        username = l.Username ?? ""; valuer = l.FullName ?? hit.Verifier; email = l.Email ?? "";
-                        res.RowsAllocated += rows;
-                    }
-                    else
-                    {
-                        valuer = hit.Verifier;                                   // known verifier, but no user to sign in as
-                        notLinked.Add(hit.Verifier); res.RowsUnassigned += rows;
-                    }
-                }
-
-                var sql = $"UPDATE {table} SET [Username] = @u, [VALUER] = @v"
-                        + (sector != null ? ", [SECTOR] = @s" : "")
-                        + (hasEmail ? ", [ResolvedValuerEmail] = NULLIF(@e, N'')" : "")
-                        + " WHERE LTRIM(RTRIM(ISNULL(TOWN_NAME_DESC, N''))) = @t;";
-                var ps = new List<(string, object?)> { ("@u", username), ("@v", valuer), ("@t", town) };
-                if (sector != null) ps.Add(("@s", sector));
-                if (hasEmail) ps.Add(("@e", email));
-                await ExecAsync(sql, ct, ps.ToArray());
             }
 
-            res.TownsNotInList = notInList.OrderBy(x => x).ToList();
-            res.VerifiersNotLinked = notLinked.OrderBy(x => x).ToList();
+            await using (var c = conn.CreateCommand())
+            {
+                c.CommandText = $@"SELECT DISTINCT LTRIM(RTRIM(ISNULL(TOWN_NAME_DESC, N''))), LTRIM(RTRIM(ISNULL(VALUER, N'')))
+                                   FROM {table} WHERE ISNULL(ValuerMatchStatus, N'') <> 'Matched'";
+                await using var rd = await c.ExecuteReaderAsync(ct);
+                var towns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var people = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                while (await rd.ReadAsync(ct))
+                {
+                    var t = rd.GetString(0); var v = rd.GetString(1);
+                    if (v.Length == 0 || v.Equals("Unassigned", StringComparison.OrdinalIgnoreCase)) towns.Add(t);
+                    else people.Add(v);
+                }
+                res.TownsNotInList = towns.OrderBy(x => x).ToList();
+                res.VerifiersNotLinked = people.OrderBy(x => x).ToList();
+            }
+
             res.Message = $"{res.RowsAllocated:N0} row(s) allocated by township"
                         + (res.RowsUnassigned > 0 ? $", {res.RowsUnassigned:N0} left unassigned" : "")
-                        + (notInList.Count > 0 ? $" ({notInList.Count} town(s) not in {TableName})" : "")
-                        + (notLinked.Count > 0 ? $"; verifier(s) not linked to a user: {string.Join(", ", res.VerifiersNotLinked)}" : "") + ".";
+                        + (res.TownsNotInList.Count > 0 ? $" ({res.TownsNotInList.Count} town(s) not in {TableName})" : "")
+                        + (res.VerifiersNotLinked.Count > 0 ? $"; verifier(s) not linked to a user: {string.Join(", ", res.VerifiersNotLinked)}" : "") + ".";
             return res;
         }
 
