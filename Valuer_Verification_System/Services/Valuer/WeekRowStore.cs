@@ -17,6 +17,21 @@ namespace Valuer_Verification_System.Services.Valuer
         public int YesToday { get; set; }
         public int NoToday { get; set; }
     }
+    /// <summary>One valuer's progress in one batch (counted in the week table).</summary>
+    public sealed class ValuerProgress
+    {
+        public int BatchId { get; set; }
+        public string Username { get; set; } = "";      // effective valuer; "" = row has no valuer
+        public string ValuerName { get; set; } = "";
+        public string Sector { get; set; } = "";
+        public string? Email { get; set; }
+        public int Total { get; set; }
+        public int Yes { get; set; }
+        public int No { get; set; }
+        public int Pending { get; set; }
+        public int Properties { get; set; }
+        public int PendingProperties { get; set; }
+    }
 
     /// <summary>
     /// The valuer's window on the week table (the only working table).
@@ -40,6 +55,9 @@ namespace Valuer_Verification_System.Services.Valuer
         Task<List<ExtractRow>> GetSiblingsAsync(int batchId, string valuationKey, CancellationToken ct);
 
         Task<WeekCounts> CountsAsync(string valuer, int batchId, CancellationToken ct);
+
+        /// <summary>Yes / No / Pending per valuer for one batch (used by the Wednesday reminder).</summary>
+        Task<List<ValuerProgress>> ProgressByValuerAsync(int batchId, CancellationToken ct);
 
         /// <summary>Sets the decision on rows owned by the valuer. Returns how many rows changed.</summary>
         Task<int> SetDecisionAsync(IReadOnlyCollection<int> rowIds, int? batchId, string valuer,
@@ -166,6 +184,67 @@ FROM {table} WHERE {eff} = @v";
             }
 
             return c;
+        }
+        public async Task<List<ValuerProgress>> ProgressByValuerAsync(int batchId, CancellationToken ct)
+        {
+            var list = new List<ValuerProgress>();
+            var b = (await TargetBatchesAsync(batchId, ct)).FirstOrDefault();
+            if (b is null) return list;
+
+            var table = Table(b);
+            var eff = await EffectiveValuerAsync(table, ct);
+            var conn = await OpenAsync(ct);
+
+            bool hasEmail;
+            await using (var chk = conn.CreateCommand())
+            {
+                chk.CommandText = "SELECT CASE WHEN COL_LENGTH(@t, 'ResolvedValuerEmail') IS NULL THEN 0 ELSE 1 END";
+                AddParam(chk, "@t", table);
+                hasEmail = Convert.ToInt32(await chk.ExecuteScalarAsync(ct)) == 1;
+            }
+            var emailExpr = hasEmail
+                ? "MAX(NULLIF(LTRIM(RTRIM([ResolvedValuerEmail])), ''))"
+                : "CAST(NULL AS nvarchar(320))";
+
+            const string pending = "([Decision] IS NULL OR [Decision] NOT IN ('Yes','No'))";
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandTimeout = 120;
+            cmd.CommandText = $@"
+SELECT ISNULL({eff}, '')                                          AS Username,
+       ISNULL(MAX(NULLIF(LTRIM(RTRIM([VALUER])), '')), '')        AS ValuerName,
+       ISNULL(MAX(NULLIF(LTRIM(RTRIM([SECTOR])), '')), '')        AS Sector,
+       {emailExpr}                                                AS Email,
+       COUNT(*)                                                   AS Total,
+       ISNULL(SUM(CASE WHEN [Decision] = 'Yes' THEN 1 ELSE 0 END), 0) AS Yes,
+       ISNULL(SUM(CASE WHEN [Decision] = 'No'  THEN 1 ELSE 0 END), 0) AS [No],
+       ISNULL(SUM(CASE WHEN {pending} THEN 1 ELSE 0 END), 0)      AS Pending,
+       COUNT(DISTINCT [VALUATION_KEY])                            AS Properties,
+       COUNT(DISTINCT CASE WHEN {pending} THEN [VALUATION_KEY] END) AS PendingProperties
+FROM {table}
+GROUP BY {eff}
+ORDER BY 3, 2;";
+
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+            {
+                list.Add(new ValuerProgress
+                {
+                    BatchId = batchId,
+                    Username = rd.GetString(0),
+                    ValuerName = rd.GetString(1),
+                    Sector = rd.GetString(2),
+                    Email = rd.IsDBNull(3) ? null : rd.GetString(3),
+                    Total = rd.GetInt32(4),
+                    Yes = rd.GetInt32(5),
+                    No = rd.GetInt32(6),
+                    Pending = rd.GetInt32(7),
+                    Properties = rd.GetInt32(8),
+                    PendingProperties = rd.GetInt32(9)
+                });
+            }
+
+            return list;
         }
 
         // ── write ─────────────────────────────────────────────────────────

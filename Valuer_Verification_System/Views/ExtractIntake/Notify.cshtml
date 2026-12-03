@@ -32,6 +32,14 @@
             <div class="alert err">@err</div>
         }
 
+                @if (Model.IsCleaned)
+        {
+            @await Html.PartialAsync("_DataQaPanel", new Valuer_Verification_System.Controllers.DataQaPanelVm
+            {
+                BatchId = Model.BatchId, Result = Model.DataQa, CanRun = Model.CanRun, ReturnTo = "Notify"
+            })
+        }
+
         @if (!Model.IsCleaned)
         {
             <div class="card full">
@@ -85,7 +93,7 @@
                         {
                             <form method="post" action="/ExtractIntake/Notify/@Model.BatchId/Run" class="step-actions">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" class="btn-run-now"><i class="bi bi-envelope-fill"></i> Send the email</button>
+                                <button type="submit" class="btn-run-now" disabled="@(Model.DataQa?.CanContinue != true)"><i class="bi bi-envelope-fill"></i> Send the email</button>
                                 <a class="btn gray" href="/ExtractIntake/Clean/@Model.BatchId">Back to Step 2</a>
                             </form>
                         }

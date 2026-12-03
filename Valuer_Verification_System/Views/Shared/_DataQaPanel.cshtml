@@ -1,0 +1,94 @@
+﻿@model Valuer_Verification_System.Controllers.DataQaPanelVm
+@{
+    var r = Model.Result;
+    string Col(string s) => s switch { "Pass" => "#15803d", "Fail" => "#b91c1c", "Warn" => "#b45309", _ => "#6b7280" };
+    string Lbl(string s) => s switch { "Pass" => "PASS", "Fail" => "FAIL", "Warn" => "WARN", _ => "INFO" };
+}
+<div class="card full" style="margin-bottom:20px;border:1px solid #e5e7eb;border-radius:12px;padding:18px;background:#fff;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h2 style="margin:0;font-size:18px;">Data QA checklist</h2>
+        @if (r == null)
+        {
+            <span style="background:#6b7280;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700;font-size:12px;">NOT RUN YET</span>
+        }
+        else if (r.Passed)
+        {
+            <span style="background:#15803d;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700;font-size:12px;">PASSED@(r.Warnings > 0 ? $" - {r.Warnings} warning(s)" : "")</span>
+        }
+        else if (r.AcceptedBy != null)
+        {
+            <span style="background:#b45309;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700;font-size:12px;">@r.Fails FAILED - ACCEPTED</span>
+        }
+        else
+        {
+            <span style="background:#b91c1c;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700;font-size:12px;">FAILED - @r.Fails check(s)</span>
+        }
+    </div>
+
+    <p style="color:#555;margin:8px 0 12px;font-size:13px;">
+        Checks that the stored procedures ran and the key columns of the week table are filled <b>before</b> the extract goes to the Project Manager,
+        the Sector Managers and the valuers. The PDF is saved next to the extract as a backup.
+    </p>
+
+    @if (r == null)
+    {
+        <p style="font-size:13px;">The checklist has not been run for this extract. The managers cannot be emailed until it has passed.</p>
+    }
+    else
+    {
+        <div style="font-size:12px;color:#666;margin-bottom:8px;">
+            Run by <b>@r.RanBy</b> on @r.RanAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") &middot; @r.Passes passed, @r.Warnings warning(s), @r.Fails failed
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <tbody>
+            @foreach (var k in r.Checks.OrderBy(x => x.Status == "Fail" ? 0 : x.Status == "Warn" ? 1 : 2))
+            {
+                <tr>
+                    <td style="padding:5px 8px;border-top:1px solid #f0f1f3;width:70px;font-weight:700;color:@Col(k.Status);">@Lbl(k.Status)</td>
+                    <td style="padding:5px 8px;border-top:1px solid #f0f1f3;width:34%;">@k.Name</td>
+                    <td style="padding:5px 8px;border-top:1px solid #f0f1f3;color:#555;">@k.Detail</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+
+        @if (r.AcceptedBy != null)
+        {
+            <div style="margin-top:10px;padding:8px 10px;border:1px solid #b45309;border-radius:8px;font-size:13px;">
+                Failed checks accepted by <b>@r.AcceptedBy</b> on @r.AcceptedAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm"). Reason: @r.AcceptReason
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(r.PdfPath))
+        {
+            <p style="font-size:12px;color:#666;margin:10px 0 0;">Backup PDF: <code>@r.PdfPath</code></p>
+        }
+    }
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+        @if (Model.CanRun)
+        {
+            <form method="post" action="/ExtractIntake/DataQa/@Model.BatchId/Run" style="margin:0;">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnTo" value="@Model.ReturnTo" />
+                <button type="submit" class="btn-run-now">@(r == null ? "Run the Data QA" : "Run the Data QA again")</button>
+            </form>
+        }
+        @if (r != null && !string.IsNullOrWhiteSpace(r.PdfPath))
+        {
+            <a class="btn gray" href="/ExtractIntake/DataQa/@Model.BatchId/Pdf" target="_blank">Open the PDF</a>
+        }
+    </div>
+
+    @if (r != null && !r.Passed && r.AcceptedBy == null && Model.CanRun)
+    {
+        <form method="post" action="/ExtractIntake/DataQa/@Model.BatchId/Accept" style="margin-top:14px;border-top:1px dashed #d1d5db;padding-top:12px;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnTo" value="@Model.ReturnTo" />
+            <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Carry on although checks failed? Write why (kept in the PDF and the audit):</label>
+            <input type="text" name="reason" minlength="10" required maxlength="900" style="width:100%;max-width:640px;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;" />
+            <button type="submit" class="btn gray" style="margin-left:6px;">Accept and continue</button>
+        </form>
+    }
+</div>

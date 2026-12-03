@@ -103,6 +103,7 @@ builder.Services.AddScoped<INoticeSendService, NoticeSendService>();
 builder.Services.AddScoped<INoticeQaService,NoticeQaService>();
 
 builder.Services.AddScoped<INoticeCleaningService, NoticeCleaningService>();
+builder.Services.AddScoped<IDataQaService, DataQaService>();
 builder.Services.AddScoped<IWeekTableSummaryService, WeekTableSummaryService>();
 builder.Services.Configure<Valuer_Verification_System.Infrastructure.Configuration.AppModeSettings>(
     builder.Configuration.GetSection(Valuer_Verification_System.Infrastructure.Configuration.AppModeSettings.SectionName));
@@ -128,7 +129,9 @@ builder.Services.AddScoped<IValuerBulkVerificationService, ValuerBulkVerificatio
 //----------------------------Notifications--------------------------------
 builder.Services.AddScoped<INotificationService,NotificationService>();
 
-builder.Services.AddScoped<INotificationReminderJob,NotificationReminderJob>();
+builder.Services.AddScoped<INotificationReminderJob, NotificationReminderJob>();
+builder.Services.Configure<Valuer_Verification_System.Infrastructure.Configuration.ReminderSettings>(
+    builder.Configuration.GetSection(Valuer_Verification_System.Infrastructure.Configuration.ReminderSettings.SectionName));
 
 builder.Services.AddHostedService<NotificationHostedService>();
 

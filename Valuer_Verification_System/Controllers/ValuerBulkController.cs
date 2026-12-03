@@ -114,10 +114,10 @@ namespace Valuer_Verification_System.Controllers
             // because ExtractRows.Username is stored in that format by the cleaning SP.
             // Stripping the domain caused every bulk query to return zero rows.
             return (
-                User.FindFirst("Username")?.Value ??
-                User.Identity?.Name ??
-                ""
-            ).Trim();
+     User.Identity?.Name ??
+     User.FindFirst("Username")?.Value ??
+     ""
+ ).Trim();
         }
     }
 }

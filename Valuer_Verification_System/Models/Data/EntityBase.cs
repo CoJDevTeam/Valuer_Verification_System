@@ -48,7 +48,9 @@ namespace Valuer_Verification_System.Models.Data
     public enum EmailKind
     {
         UploadReadyToManager = 1,
-        ClientNotice = 2
+        ClientNotice = 2,
+        VerificationReminder = 3,
+        DataTeamReminder = 4
     }
 
     public enum StatsKind

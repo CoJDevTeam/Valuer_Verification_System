@@ -1,0 +1,48 @@
+﻿@model Valuer_Verification_System.Controllers.RemindersVm
+@using Valuer_Verification_System.Domain.Dates
+@{ ViewData["Title"] = "Verification Reminders"; }
+<link rel="stylesheet" href="~/css/Qa/Qa.css" asp-append-version="true" />
+<div class="qa">
+  <div class="qa-head"><div><h1>Verification reminders</h1>
+    <p>Every <b>@Model.Day</b> after <b>@Model.RunAfter</b> (South African time) each valuer with pending properties gets an email and an in-app reminder,
+       and the Data Team gets this progress by email. Valuers must finish by end of business (@VerificationDeadline.EndOfBusiness.ToString("HH:mm")) on that Wednesday.
+       @(Model.Enabled ? "" : "The automatic reminder is switched OFF (Reminders:Enabled).")</p></div></div>
+
+  @if (Model.Msg != null) { <div class="qa-msg @(Model.MsgOk ? "ok" : "bad")">@Model.Msg</div> }
+
+  <form method="post" asp-controller="Reminders" asp-action="RunNow" style="margin:0 0 18px;">
+    <button type="submit" class="btn pri">Send the reminder now</button>
+    <span style="margin-left:10px;color:#666;font-size:13px;">Sends to every valuer with pending properties, whatever day it is.</span>
+  </form>
+
+  @if (Model.Batches.Count == 0) { <p>No approved batch is open at the moment.</p> }
+
+  @foreach (var b in Model.Batches)
+  {
+    var pending = b.Valuers.Sum(v => v.PendingProperties);
+    <h2 style="margin:22px 0 4px;">@b.Name</h2>
+    <p style="margin:0 0 10px;color:#555;">
+      Deadline <b>@VerificationDeadline.Describe(b.Deadline)</b> &middot; notices go out <b>@b.NoticeSendDate.ToString("dddd, yyyy-MM-dd")</b>
+      &middot; <b>@pending</b> pending
+      @if (b.SignedOff) { <span> &middot; signed off</span> }
+      @if (b.NoticesSent) { <span> &middot; notices sent</span> }
+    </p>
+    <div class="qa-table"><table>
+      <thead><tr><th align="left">Valuer</th><th align="left">Sector</th><th align="right">Properties</th><th align="right">Yes</th><th align="right">No</th><th align="right">Pending</th><th align="left">Email</th></tr></thead>
+      <tbody>
+      @foreach (var v in b.Valuers.OrderByDescending(x => x.PendingProperties).ThenBy(x => x.Sector))
+      {
+        <tr>
+          <td>@(v.Username.Length == 0 ? "No valuer allocated" : (string.IsNullOrWhiteSpace(v.ValuerName) ? v.Username : v.ValuerName))</td>
+          <td>@v.Sector</td>
+          <td align="right">@v.Properties</td>
+          <td align="right">@v.Yes</td>
+          <td align="right">@v.No</td>
+          <td align="right"><b>@v.PendingProperties</b></td>
+          <td>@(string.IsNullOrWhiteSpace(v.Email) ? "looked up when sent" : v.Email)</td>
+        </tr>
+      }
+      </tbody>
+    </table></div>
+  }
+</div>

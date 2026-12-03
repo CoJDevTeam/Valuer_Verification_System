@@ -71,6 +71,11 @@
     </div>
 
   
+       @await Html.PartialAsync("_DataQaPanel", new Valuer_Verification_System.Controllers.DataQaPanelVm
+    {
+        BatchId = Model.BatchId, Result = Model.DataQa, CanRun = false, ReturnTo = "Clean"
+    })
+
     <div class="kpi-row">
         <div class="kpi">
             <label>Properties</label>

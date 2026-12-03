@@ -22,11 +22,15 @@ namespace Valuer_Verification_System.Services.Upload
         private readonly IExtractCleaningService _cleaning;
         private readonly Valuer_Verification_System.Services.Notice.IWeekTableSummaryService _weekSummary;
         private readonly Valuer_Verification_System.Infrastructure.Configuration.EmailSettings _emailCfg;
+        private readonly Valuer_Verification_System.Services.Notice.IDataQaService _dataQa;
 
+    
         public ExtractUploadService(VvsDbContext db, IStorageService storage, IEmailService email, IExtractCleaningService cleaning,
             Valuer_Verification_System.Services.Notice.IWeekTableSummaryService weekSummary,
-            Microsoft.Extensions.Options.IOptions<Valuer_Verification_System.Infrastructure.Configuration.EmailSettings> emailOpt)
+          Microsoft.Extensions.Options.IOptions<Valuer_Verification_System.Infrastructure.Configuration.EmailSettings> emailOpt,
+            Valuer_Verification_System.Services.Notice.IDataQaService dataQa)
         {
+            _dataQa = dataQa;
             _weekSummary = weekSummary;
             _emailCfg = emailOpt.Value;
             _db = db;
@@ -158,6 +162,9 @@ namespace Valuer_Verification_System.Services.Upload
 
             if (!Valuer_Verification_System.Infrastructure.CleaningStatus.IsDone(batch.ExtractCleaningStatus, batch.ExtractCleanedAtUtc))
                 throw new InvalidOperationException("Extract cleaning was not completed successfully.");
+            // The Data QA checklist must have passed (or the failures accepted with a reason).
+            if (!await _dataQa.CanContinueAsync(batchId, ct))
+                throw new InvalidOperationException("The Data QA checklist has not passed for this extract. Run it on the Clean page first.");
 
             // Project Manager must approve before Sector Managers are notified.
             if (batch.ProjectManagerApprovedAtUtc == null)
@@ -299,7 +306,10 @@ namespace Valuer_Verification_System.Services.Upload
   <td style='padding:8px;border-bottom:1px solid #eee;text-align:right;'>{v.TotalRows:N0}</td>
 </tr>"));
 
-                var subject = $"[VeriApp] {sectorName} verification extract ready - {batch.BatchName}";
+                var deadlineText = Valuer_Verification_System.Domain.Dates.VerificationDeadline.Describe(
+     Valuer_Verification_System.Domain.Dates.VerificationDeadline.ForNoticeSendDate(batch.WeekWindow.NoticeSendDate));
+
+                var subject = $"[VeriApp] {sectorName} verification extract ready - complete by {Valuer_Verification_System.Domain.Dates.VerificationDeadline.Short(Valuer_Verification_System.Domain.Dates.VerificationDeadline.ForNoticeSendDate(batch.WeekWindow.NoticeSendDate))} - {batch.BatchName}";
 
                 var html = $@"
 <html>
@@ -318,15 +328,21 @@ namespace Valuer_Verification_System.Services.Upload
             <td style='padding:26px 24px;'>
               <h2 style='margin:0 0 12px;color:#111;'>Verification extract ready: {Html(sectorName)}</h2>
 
-              <p style='font-size:14px;color:#333;line-height:1.6;'>
+                           <p style='font-size:14px;color:#333;line-height:1.6;'>
                 The Area Manager has approved the cleaned extract.
                 The respective valuers in your sector now have records to verify.
+              </p>
+
+              <p style='font-size:14px;color:#111;line-height:1.6;background:#fff7d6;border:1px solid #e6b000;border-radius:8px;padding:12px 14px;'>
+                <strong>Verification must be completed by end of business, {Html(deadlineText)}.</strong><br/>
+                The valuers are reminded on that Wednesday, and the Data Team checks the week before the notices are sent on {batch.WeekWindow.NoticeSendDate:dddd, yyyy-MM-dd}.
               </p>
 
               <table width='100%' cellpadding='0' cellspacing='0' style='border-collapse:collapse;margin:18px 0;background:#fafafa;border:1px solid #eee;'>
                 {DetailRow("Batch", batch.BatchName)}
                 {DetailRow("Sector", sectorName)}
                 {DetailRow("Extract Week", $"{batch.WeekWindow.WeekStart:yyyy-MM-dd} to {batch.WeekWindow.WeekEnd:yyyy-MM-dd}")}
+                               {DetailRow("Verification Deadline", deadlineText)}
                 {DetailRow("Notice Send Date", $"{batch.WeekWindow.NoticeSendDate:yyyy-MM-dd}")}
                 {DetailRow("Review Period", $"{batch.WeekWindow.ReviewOpenDate:yyyy-MM-dd} to {batch.WeekWindow.ReviewCloseDate:yyyy-MM-dd}")}
                 {DetailRow("Clean Week Table", batch.CleanWeekTableName ?? "")}
@@ -374,6 +390,7 @@ namespace Valuer_Verification_System.Services.Upload
                             Batch: {batch.BatchName}
                             Sector: {sectorName}
                             Week: {batch.WeekWindow.WeekStart:yyyy-MM-dd} to {batch.WeekWindow.WeekEnd:yyyy-MM-dd}
+                                                       Verification Deadline: {deadlineText}
                             Notice Send Date: {batch.WeekWindow.NoticeSendDate:yyyy-MM-dd}
                             Review Period: {batch.WeekWindow.ReviewOpenDate:yyyy-MM-dd} to {batch.WeekWindow.ReviewCloseDate:yyyy-MM-dd}
                             Clean Week Table: {batch.CleanWeekTableName}

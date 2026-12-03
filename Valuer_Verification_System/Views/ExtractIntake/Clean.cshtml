@@ -129,12 +129,24 @@
             </div>
 
             <div class="step-actions" style="margin-bottom:20px;">
-                @if (!mismatch)
+                               @if (!mismatch && Model.DataQa?.CanContinue == true)
                 {
                     <a class="btn-run-now" href="/ExtractIntake/Notify/@Model.BatchId">Go to Step 3: Email the managers</a>
                 }
+                else if (!mismatch)
+                {
+                    <span class="small-muted">Step 3 opens when the Data QA checklist below has passed.</span>
+                }
                 <a class="btn gray" href="/ExtractIntake">Back to Step 1</a>
             </div>
+        }
+
+               @if (Model.IsCleaned)
+        {
+            @await Html.PartialAsync("_DataQaPanel", new Valuer_Verification_System.Controllers.DataQaPanelVm
+            {
+                BatchId = Model.BatchId, Result = Model.DataQa, CanRun = Model.CanRun, ReturnTo = "Clean"
+            })
         }
 
         @if (Model.Steps.Any())
