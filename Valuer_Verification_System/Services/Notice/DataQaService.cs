@@ -143,12 +143,14 @@ namespace Valuer_Verification_System.Services.Notice
         private readonly IConfiguration _config;
         private readonly StorageSettings _storage;
         private readonly ILogger<DataQaService> _log;
+        private readonly ITownshipAllocationService _townships;
 
         static DataQaService() => QuestPDF.Settings.License = LicenseType.Community;
 
-        public DataQaService(VvsDbContext db, IConfiguration config, IOptions<StorageSettings> storage, ILogger<DataQaService> log)
+        public DataQaService(VvsDbContext db, IConfiguration config, IOptions<StorageSettings> storage, ILogger<DataQaService> log,
+            ITownshipAllocationService townships)
         {
-            _db = db; _config = config; _storage = storage.Value; _log = log;
+            _db = db; _config = config; _storage = storage.Value; _log = log; _townships = townships;
         }
 
         // ── run ───────────────────────────────────────────────────────────
@@ -298,6 +300,35 @@ namespace Valuer_Verification_System.Services.Notice
                 else
                     Add(r, "Key columns", $"{p.Label} is filled on every row", col.Status,
                         col.Blank == 0 ? $"All {col.Total:N0} rows are filled." : $"{col.Blank:N0} of {col.Total:N0} rows are blank ({col.Percent}% filled).");
+            }
+
+            // 4b. township allocation: every town must have a verifier who is linked to a UserManagement user
+            var tTown = Col("TOWN_NAME_DESC"); var tUser = Col("Username");
+            if (tTown != null && tUser != null)
+            {
+                var townCount = await _townships.TownCountAsync(ct);
+                if (townCount == 0)
+                    Add(r, "Valuers", "Township list is imported", "Fail", "No township list has been imported. Import it on the Townships page, then clean again.");
+                else
+                {
+                    var bad = new List<(string Town, int Rows)>();
+                    await using (var c = conn.CreateCommand())
+                    {
+                        c.CommandText = $"SELECT LTRIM(RTRIM(ISNULL({Q(tTown)}, N''))), COUNT(*) FROM {table} WHERE {Blank(tUser)} GROUP BY LTRIM(RTRIM(ISNULL({Q(tTown)}, N''))) ORDER BY 2 DESC";
+                        await using var rd = await c.ExecuteReaderAsync(ct);
+                        while (await rd.ReadAsync(ct)) bad.Add((rd.GetString(0), rd.GetInt32(1)));
+                    }
+
+                    if (bad.Count == 0)
+                        Add(r, "Valuers", "Every town has a verifier linked to a user", "Pass", $"All towns were allocated from the township list ({townCount:N0} townships in the list).");
+                    else
+                    {
+                        var why = await _townships.ExplainAsync(bad.Select(b => b.Town), ct);
+                        var lines = bad.Take(12).Select(b => $"{b.Town} ({b.Rows} row(s)): {(why.TryGetValue(b.Town, out var w) && w.Length > 0 ? w : "no user")}");
+                        Add(r, "Valuers", "Every town has a verifier linked to a user", "Fail",
+                            $"{bad.Count} town(s), {bad.Sum(b => b.Rows):N0} row(s) have no valuer. " + string.Join("; ", lines) + (bad.Count > 12 ? $"; and {bad.Count - 12} more." : ""));
+                    }
+                }
             }
 
             // 5. SendNotices = Y, and nothing already decided
