@@ -56,7 +56,11 @@ namespace Valuer_Verification_System.Services.Notice
         private readonly VvsDbContext _db;
         private readonly HttpClient _http;
         private readonly IConfiguration _cfg;
-        public NoticeRunService(VvsDbContext db, HttpClient http, IConfiguration cfg) { _db = db; _http = http; _cfg = cfg; }
+        private readonly INoticeCleaningService _cleaning;
+        private readonly ILatestCleaningTableResolver _latestTables;
+        public NoticeRunService(VvsDbContext db, HttpClient http, IConfiguration cfg,
+                                INoticeCleaningService cleaning, ILatestCleaningTableResolver latestTables)
+        { _db = db; _http = http; _cfg = cfg; _cleaning = cleaning; _latestTables = latestTables; }
 
         public string ReviewBaseUrl => (_cfg["Section78ENotice:BaseUrl"] ?? "").TrimEnd('/');
         private string ApiKey => (_cfg["Section78ENotice:ApiKey"] ?? "").Trim();
@@ -136,6 +140,20 @@ namespace Valuer_Verification_System.Services.Notice
             if (!g.Ready) return (false, "Not ready: " + string.Join(" ", g.Checks.Where(x => !x.Ok).Select(x => x.Label + " - " + x.Detail)), null);
             if (string.IsNullOrWhiteSpace(ReviewBaseUrl) || string.IsNullOrWhiteSpace(ApiKey) || ApiKey.StartsWith("<"))
                 return (false, "Section78ENotice BaseUrl / ApiKey are not set in appsettings.json.", null);
+
+            // Send-day cleaning: owner address, e-mail, dates, scheme info... come from the LATEST SAP_Statements_YYYY_MM
+            // table (it changes every month, the newest one is found by name). Runs once per batch.
+            var alreadyCleaned = await _db.CleaningStepAudits.AnyAsync(a => a.BatchId == batchId && a.StepName == "SEND:SapAddresses" && a.Success, ct);
+            if (!alreadyCleaned)
+            {
+                try
+                {
+                    var tables = await _latestTables.ResolveAsync(ct);
+                    var clean = await _cleaning.RunSendDayCleaningAsync(batchId, by, tables.LisTable, tables.SapTable, ct);
+                    if (!clean.Success) return (false, "Send-day cleaning failed: " + clean.Error, null);
+                }
+                catch (Exception ex) { return (false, "Send-day cleaning could not start: " + ex.Message, null); }
+            }
 
             var b = await _db.Batches.AsNoTracking().FirstAsync(x => x.Id == batchId, ct);
             var extraction = await _db.ExtractRows.AsNoTracking().Where(r => r.BatchId == batchId && r.ExtractionDate.HasValue)
