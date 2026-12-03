@@ -114,6 +114,8 @@ builder.Services.AddScoped<INoticeQaService,NoticeQaService>();
 
 builder.Services.AddScoped<INoticeCleaningService, NoticeCleaningService>();
 builder.Services.AddScoped<ITownshipAllocationService, TownshipAllocationService>();
+builder.Services.AddSingleton<Valuer_Verification_System.Services.Permissions.IUserDirectory, Valuer_Verification_System.Services.Permissions.UserDirectory>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authentication.IClaimsTransformation, Valuer_Verification_System.Services.Permissions.FullNameClaimsTransformation>();
 builder.Services.AddScoped<IDataQaService, DataQaService>();
 builder.Services.AddScoped<IWeekTableSummaryService, WeekTableSummaryService>();
 builder.Services.Configure<Valuer_Verification_System.Infrastructure.Configuration.AppModeSettings>(

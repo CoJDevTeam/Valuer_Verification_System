@@ -73,8 +73,12 @@ namespace Valuer_Verification_System.Services.Manager
         private readonly IConfiguration _config;
         private readonly IAppMode _mode;
 
-        public ManagerReassignmentService(VvsDbContext db, IConfiguration config, IAppMode mode)
+        private readonly Valuer_Verification_System.Services.Permissions.IUserDirectory _names;
+
+        public ManagerReassignmentService(VvsDbContext db, IConfiguration config, IAppMode mode,
+            Valuer_Verification_System.Services.Permissions.IUserDirectory names)
         {
+            _names = names;
             _db = db;
             _config = config;
             _mode = mode;
@@ -385,8 +389,8 @@ OUTPUT inserted.[ExtractRowId]
                 _db.AssignmentHistories.Add(new AssignmentHistory
                 {
                     AssignmentId = existing[id].Id,
-                    FromValuer = from,
-                    ToValuer = to,
+                    FromValuer = _names.Name(from),     // audit trail shows full names; AssignedToValuer stays the login key
+                    ToValuer = _names.Name(to),
                     ChangedBy = manager,
                     ChangedAtUtc = now,
                     Reason = reason,

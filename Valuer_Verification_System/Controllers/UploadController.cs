@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Valuer_Verification_System.Services.Permissions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Models.ViewModels;
@@ -72,7 +73,7 @@ namespace Valuer_Verification_System.Controllers
                 return await Index(ct);
             }
 
-            var user = User?.Identity?.Name ?? "system";
+            var user = User.FullName() is { Length: > 0 } fn ? fn : "system";
 
             try
             {
@@ -137,7 +138,7 @@ namespace Valuer_Verification_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Notify(int batchId, CancellationToken ct)
         {
-            var user = User?.Identity?.Name ?? "system";
+            var user = User.FullName() is { Length: > 0 } fn ? fn : "system";
             await _svc.NotifyManagersAsync(batchId, user, ct);
 
             TempData["Success"] = "Managers notified successfully.";

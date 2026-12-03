@@ -2,7 +2,6 @@ using System.Data;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using ClosedXML.Excel;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
@@ -20,10 +19,11 @@ namespace Valuer_Verification_System.Services.Notice
         public string? Sector { get; set; }
     }
 
-    /// <summary>One person of the township list (CANDIDATE_DC) and the UserManagement user they are linked to.</summary>
+    /// <summary>A person named in the township table (verifier, area manager or senior manager) and the UserManagement user they are linked to.</summary>
     public sealed class VerifierLink
     {
         public string VerifierName { get; set; } = "";
+        public string Role { get; set; } = "Verifier";       // Verifier | Area Manager | Senior Manager
         public int Towns { get; set; }
         public string Status { get; set; } = "NotFound";      // Matched | Manual | Multiple | NotFound
         public string? Username { get; set; }
@@ -32,15 +32,6 @@ namespace Valuer_Verification_System.Services.Notice
         public string Note { get; set; } = "";
         public List<UmUser> Candidates { get; set; } = new();
         public bool Linked => Status is "Matched" or "Manual";
-    }
-
-    public sealed class TownshipImportResult
-    {
-        public int Towns { get; set; }
-        public int Verifiers { get; set; }
-        public int Linked { get; set; }
-        public List<string> NotLinked { get; set; } = new();
-        public string Message { get; set; } = "";
     }
 
     public sealed class TownshipApplyResult
@@ -56,17 +47,24 @@ namespace Valuer_Verification_System.Services.Notice
 
     public interface ITownshipAllocationService
     {
-        Task<TownshipImportResult> ImportAsync(Stream xlsx, string by, CancellationToken ct);
+        /// <summary>Name of the township table in the VVS database (Townships:Table, default Township_2026).</summary>
+        string TableName { get; }
         Task<int> TownCountAsync(CancellationToken ct);
-        Task<List<VerifierLink>> VerifiersAsync(CancellationToken ct);
-        Task<List<UmUser>> ActiveUsersAsync(CancellationToken ct);
-        Task LinkAsync(string verifierName, string username, string by, CancellationToken ct);
-        Task UnlinkAsync(string verifierName, CancellationToken ct);
 
-        /// <summary>Sets Username / VALUER / SECTOR in the week table from the township list. Safe to run again.</summary>
+        /// <summary>Everyone in the township table by role, with the UserManagement user they match.</summary>
+        Task<List<VerifierLink>> PeopleAsync(CancellationToken ct);
+
+        /// <summary>Only the verifiers (CANDIDATE_DC).</summary>
+        Task<List<VerifierLink>> VerifiersAsync(CancellationToken ct);
+
+        Task<List<UmUser>> ActiveUsersAsync(CancellationToken ct);
+        Task LinkAsync(string personName, string username, string by, CancellationToken ct);
+        Task UnlinkAsync(string personName, CancellationToken ct);
+
+        /// <summary>Sets Username / VALUER / SECTOR in the week table from the township table. Safe to run again.</summary>
         Task<TownshipApplyResult> ApplyToWeekTableAsync(string weekTable, CancellationToken ct);
 
-        /// <summary>Why each of these towns has no valuer (not in the list, or the verifier is not linked to a user).</summary>
+        /// <summary>Why each of these towns has no valuer (not in the table, or the verifier is not linked to a user).</summary>
         Task<Dictionary<string, string>> ExplainAsync(IEnumerable<string> towns, CancellationToken ct);
     }
 
@@ -78,126 +76,120 @@ namespace Valuer_Verification_System.Services.Notice
         private static readonly Regex SafeName = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
         private static readonly Regex ExtSuffix = new(@"\s+EXT\.?\s*\d+.*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private sealed record TownRow(string Key, string Town, string? Sector, string? Senior, string? Area, string? Verifier);
+
         private readonly VvsDbContext _db;
         private readonly IConfiguration _config;
-        private readonly ILogger<TownshipAllocationService> _log;
 
-        public TownshipAllocationService(VvsDbContext db, IConfiguration config, ILogger<TownshipAllocationService> log)
+        public TownshipAllocationService(VvsDbContext db, IConfiguration config)
         {
-            _db = db; _config = config; _log = log;
+            _db = db; _config = config;
         }
 
-        // ── import the township list (Excel) ──────────────────────────────
-        public async Task<TownshipImportResult> ImportAsync(Stream xlsx, string by, CancellationToken ct)
+        public string TableName
         {
-            await EnsureTablesAsync(ct);
-
-            using var wb = new XLWorkbook(xlsx);
-            var ws = wb.Worksheets.First();
-            var header = ws.FirstRowUsed() ?? throw new InvalidOperationException("The sheet is empty.");
-
-            static string N(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9]", "").ToLowerInvariant();
-            int Find(Func<string, bool> pred)
+            get
             {
-                foreach (var c in header.CellsUsed())
-                    if (pred(N(c.GetString()))) return c.Address.ColumnNumber;
-                return 0;
+                var t = (_config["Townships:Table"] ?? "Township_2026").Trim();
+                return SafeName.IsMatch(t) ? t : "Township_2026";
             }
-
-            var cTown = Find(h => h == "townnamedesc" || h == "townname");
-            var cCode = Find(h => h.StartsWith("townshipcode"));
-            var cSector = Find(h => h == "sector");
-            var cVerifier = Find(h => h.Contains("candidate"));
-            var cArea = Find(h => h.Contains("areamanager"));
-            var cSenior = Find(h => h.Contains("seniormanager"));
-
-            if (cTown == 0) throw new InvalidOperationException("Column TOWN_NAME_DESC was not found in the file.");
-            if (cVerifier == 0) throw new InvalidOperationException("Column CANDIDATE_DC was not found in the file.");
-
-            var dt = new DataTable();
-            foreach (var c in new[] { "TownKey", "TownCode", "TownName", "Sector", "SeniorManager", "AreaManager", "VerifierName", "ImportedAtUtc", "ImportedBy" })
-                dt.Columns.Add(c, c == "ImportedAtUtc" ? typeof(DateTime) : typeof(string));
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var row in ws.RowsUsed().Skip(1))
-            {
-                var town = row.Cell(cTown).GetString().Trim();
-                if (town.Length == 0) continue;
-                var key = TownKey(town);
-                if (!seen.Add(key)) continue;                       // first one wins
-
-                string? V(int col) { if (col == 0) return null; var s = row.Cell(col).GetString().Trim(); return s.Length == 0 ? null : s; }
-                var r = dt.NewRow();
-                r["TownKey"] = key;
-                r["TownCode"] = (object?)V(cCode) ?? DBNull.Value;
-                r["TownName"] = town;
-                r["Sector"] = (object?)V(cSector)?.ToUpperInvariant() ?? DBNull.Value;
-                r["SeniorManager"] = (object?)V(cSenior) ?? DBNull.Value;
-                r["AreaManager"] = (object?)V(cArea) ?? DBNull.Value;
-                r["VerifierName"] = (object?)V(cVerifier) ?? DBNull.Value;
-                r["ImportedAtUtc"] = DateTime.UtcNow;
-                r["ImportedBy"] = by;
-                dt.Rows.Add(r);
-            }
-            if (dt.Rows.Count == 0) throw new InvalidOperationException("No township rows were found in the file.");
-
-            await using (var conn = new SqlConnection(_config.GetConnectionString("DefaultConnection")))
-            {
-                await conn.OpenAsync(ct);
-                await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
-                await using (var del = new SqlCommand("DELETE FROM dbo.TownshipAllocation;", conn, tx)) await del.ExecuteNonQueryAsync(ct);
-                using (var bulk = new SqlBulkCopy(conn, SqlBulkCopyOptions.Default, tx) { DestinationTableName = "dbo.TownshipAllocation", BulkCopyTimeout = 300 })
-                {
-                    foreach (DataColumn c in dt.Columns) bulk.ColumnMappings.Add(c.ColumnName, c.ColumnName);
-                    await bulk.WriteToServerAsync(dt, ct);
-                }
-                await tx.CommitAsync(ct);
-            }
-
-            var verifiers = await VerifiersAsync(ct);
-            var res = new TownshipImportResult
-            {
-                Towns = dt.Rows.Count,
-                Verifiers = verifiers.Count,
-                Linked = verifiers.Count(v => v.Linked),
-                NotLinked = verifiers.Where(v => !v.Linked).Select(v => v.VerifierName).ToList()
-            };
-            res.Message = $"{res.Towns:N0} townships imported with {res.Verifiers} verifier(s); {res.Linked} linked to a UserManagement user"
-                        + (res.NotLinked.Count > 0 ? $", {res.NotLinked.Count} still to link: {string.Join(", ", res.NotLinked)}." : ".");
-            return res;
         }
+
+        private string Table => $"[dbo].[{TableName}]";
+
+        // ── read the township table ───────────────────────────────────────
+        private async Task<bool> TableExistsAsync(CancellationToken ct)
+            => Convert.ToInt32(await ScalarAsync($"SELECT CASE WHEN OBJECT_ID('dbo.{TableName}', 'U') IS NULL THEN 0 ELSE 1 END", ct)) == 1;
 
         public async Task<int> TownCountAsync(CancellationToken ct)
-        {
-            await EnsureTablesAsync(ct);
-            return Convert.ToInt32(await ScalarAsync("SELECT COUNT(*) FROM dbo.TownshipAllocation", ct));
-        }
+            => await TableExistsAsync(ct) ? Convert.ToInt32(await ScalarAsync($"SELECT COUNT(*) FROM {Table}", ct)) : 0;
 
-        // ── verifiers and their link to UserManagement ────────────────────
-        public async Task<List<VerifierLink>> VerifiersAsync(CancellationToken ct)
+        private async Task<List<TownRow>> LoadTownsAsync(CancellationToken ct)
         {
-            await EnsureTablesAsync(ct);
-            var users = await ActiveUsersAsync(ct);
+            var rows = new List<TownRow>();
+            if (!await TableExistsAsync(ct)) return rows;
 
-            var manual = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var rows = new List<(string Name, int Towns)>();
             var conn = _db.Database.GetDbConnection();
             if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
 
+            // the column names have odd spaces ("NEW Allocation _ CANDIDATE_DC"), so find them by meaning
+            var cols = new List<string>();
             await using (var c = conn.CreateCommand())
             {
-                c.CommandText = "SELECT VerifierKey, Username FROM dbo.TownshipVerifierLink";
+                c.CommandText = "SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(@t) ORDER BY column_id";
+                P(c, "@t", $"dbo.{TableName}");
                 await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct)) manual[rd.GetString(0)] = rd.GetString(1);
-            }
-            await using (var c = conn.CreateCommand())
-            {
-                c.CommandText = "SELECT VerifierName, COUNT(*) FROM dbo.TownshipAllocation WHERE VerifierName IS NOT NULL GROUP BY VerifierName ORDER BY VerifierName";
-                await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct)) rows.Add((rd.GetString(0), rd.GetInt32(1)));
+                while (await rd.ReadAsync(ct)) cols.Add(rd.GetString(0));
             }
 
-            return rows.Select(r => Resolve(r.Name, r.Towns, users, manual)).ToList();
+            static string N(string s) => Regex.Replace(s ?? "", "[^A-Za-z0-9]", "").ToLowerInvariant();
+            string? Find(Func<string, bool> pred) => cols.FirstOrDefault(c => pred(N(c)));
+            static string Q(string c) => "[" + c.Replace("]", "]]") + "]";
+
+            var cTown = Find(h => h == "townnamedesc" || h == "townname")
+                        ?? throw new InvalidOperationException($"Column TOWN_NAME_DESC is missing in {TableName}.");
+            var cVerifier = Find(h => h.Contains("candidate"))
+                            ?? throw new InvalidOperationException($"Column CANDIDATE_DC is missing in {TableName}.");
+            var cSector = Find(h => h == "sector");
+            var cArea = Find(h => h.Contains("areamanager"));
+            var cSenior = Find(h => h.Contains("seniormanager"));
+
+            string Sel(string? c) => c == null ? "CAST(NULL AS nvarchar(200))" : $"LTRIM(RTRIM(CONVERT(nvarchar(200), {Q(c)})))";
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT {Sel(cTown)}, {Sel(cSector)}, {Sel(cSenior)}, {Sel(cArea)}, {Sel(cVerifier)} FROM {Table}";
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (await r.ReadAsync(ct))
+            {
+                string? S(int i) { if (r.IsDBNull(i)) return null; var s = r.GetString(i).Trim(); return s.Length == 0 ? null : s; }
+                var town = S(0);
+                if (town == null) continue;
+                var key = TownKey(town);
+                if (!seen.Add(key)) continue;                                   // first one wins
+                rows.Add(new TownRow(key, town, S(1)?.ToUpperInvariant(), S(2), S(3), S(4)));
+            }
+            return rows;
+        }
+
+        // ── people and their link to UserManagement ───────────────────────
+        public async Task<List<VerifierLink>> PeopleAsync(CancellationToken ct)
+        {
+            await EnsureTablesAsync(ct);
+            var towns = await LoadTownsAsync(ct);
+            var users = await ActiveUsersAsync(ct);
+            var manual = await ManualLinksAsync(ct);
+
+            var list = new List<VerifierLink>();
+            void Add(string role, Func<TownRow, string?> pick)
+            {
+                foreach (var g in towns.Select(t => (Name: pick(t), t)).Where(x => x.Name != null).GroupBy(x => NameKey(x.Name!)).OrderBy(g => g.First().Name))
+                {
+                    var l = Resolve(g.First().Name!, g.Count(), users, manual);
+                    l.Role = role;
+                    list.Add(l);
+                }
+            }
+            Add("Verifier", t => t.Verifier);
+            Add("Area Manager", t => t.Area);
+            Add("Senior Manager", t => t.Senior);
+            return list;
+        }
+
+        public async Task<List<VerifierLink>> VerifiersAsync(CancellationToken ct)
+            => (await PeopleAsync(ct)).Where(p => p.Role == "Verifier").ToList();
+
+        private async Task<Dictionary<string, string>> ManualLinksAsync(CancellationToken ct)
+        {
+            var manual = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var conn = _db.Database.GetDbConnection();
+            if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
+            await using var c = conn.CreateCommand();
+            c.CommandText = "SELECT VerifierKey, Username FROM dbo.TownshipVerifierLink";
+            await using var rd = await c.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) manual[rd.GetString(0)] = rd.GetString(1);
+            return manual;
         }
 
         private static VerifierLink Resolve(string name, int towns, List<UmUser> users, Dictionary<string, string> manual)
@@ -235,7 +227,7 @@ namespace Valuer_Verification_System.Services.Notice
             else
             {
                 link.Status = "NotFound";
-                link.Candidates = users.Where(u => tokens.Overlaps(Tokens(u.FullName)) && Tokens(u.FullName).Intersect(tokens).Count() >= 1)
+                link.Candidates = users.Where(u => Tokens(u.FullName).Intersect(tokens).Any())
                                        .OrderByDescending(u => Tokens(u.FullName).Intersect(tokens).Count()).Take(6).ToList();
                 link.Note = "No active user has this name. Pick the user, or fix the name in UserManagement.";
             }
@@ -264,7 +256,7 @@ WHERE ISNULL(Active, 1) = 1 AND LTRIM(RTRIM(ISNULL(Username, ''))) <> ''", conn)
             return list;
         }
 
-        public async Task LinkAsync(string verifierName, string username, string by, CancellationToken ct)
+        public async Task LinkAsync(string personName, string username, string by, CancellationToken ct)
         {
             await EnsureTablesAsync(ct);
             await ExecAsync(@"
@@ -272,13 +264,13 @@ MERGE dbo.TownshipVerifierLink AS t
 USING (SELECT @k AS VerifierKey) AS s ON t.VerifierKey = s.VerifierKey
 WHEN MATCHED THEN UPDATE SET Username = @u, VerifierName = @n, SetBy = @by, SetAtUtc = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtUtc) VALUES (@k, @n, @u, @by, SYSUTCDATETIME());",
-                ct, ("@k", NameKey(verifierName)), ("@n", verifierName), ("@u", username), ("@by", by));
+                ct, ("@k", NameKey(personName)), ("@n", personName), ("@u", username), ("@by", by));
         }
 
-        public async Task UnlinkAsync(string verifierName, CancellationToken ct)
+        public async Task UnlinkAsync(string personName, CancellationToken ct)
         {
             await EnsureTablesAsync(ct);
-            await ExecAsync("DELETE FROM dbo.TownshipVerifierLink WHERE VerifierKey = @k", ct, ("@k", NameKey(verifierName)));
+            await ExecAsync("DELETE FROM dbo.TownshipVerifierLink WHERE VerifierKey = @k", ct, ("@k", NameKey(personName)));
         }
 
         // ── apply to a week table ─────────────────────────────────────────
@@ -293,28 +285,21 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
             if (!SafeName.IsMatch(name)) throw new InvalidOperationException("Invalid week table name.");
             var table = $"[SECTION_78_NOTICE].[dbo].[{name}]";
 
-            res.TownsInList = await TownCountAsync(ct);
-            res.ListImported = res.TownsInList > 0;
+            var townRows = await LoadTownsAsync(ct);
+            res.TownsInList = townRows.Count;
+            res.ListImported = townRows.Count > 0;
             if (!res.ListImported)
             {
-                res.Message = "The township list has not been imported, so no valuer was allocated. Import it on the Townships page.";
+                res.Message = $"The township table dbo.{TableName} is missing or empty, so no valuer was allocated.";
                 return res;
             }
 
-            // list + links
-            var list = new Dictionary<string, (string? Sector, string? Verifier)>(StringComparer.OrdinalIgnoreCase);
+            var list = townRows.ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+            var links = (await VerifiersAsync(ct)).ToDictionary(v => NameKey(v.VerifierName), StringComparer.OrdinalIgnoreCase);
+
             var conn = _db.Database.GetDbConnection();
             if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
-            await using (var c = conn.CreateCommand())
-            {
-                c.CommandText = "SELECT TownKey, Sector, VerifierName FROM dbo.TownshipAllocation";
-                await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct))
-                    list[rd.GetString(0)] = (rd.IsDBNull(1) ? null : rd.GetString(1), rd.IsDBNull(2) ? null : rd.GetString(2));
-            }
-            var links = (await VerifiersAsync(ct)).ToDictionary(v => v.VerifierName, StringComparer.OrdinalIgnoreCase);
 
-            // columns of the week table
             var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var c = conn.CreateCommand())
             {
@@ -326,7 +311,7 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
             foreach (var need in new[] { "TOWN_NAME_DESC", "VALUER", "Username", "SECTOR" })
                 if (!cols.Contains(need)) throw new InvalidOperationException($"Column {need} is missing in {name}.");
 
-            // keep the valuer the extract came with (LIS) before we overwrite VALUER
+            // keep the valuer the extract came with (LIS) before VALUER is overwritten
             if (!cols.Contains("LIS_VALUER"))
             {
                 await ExecAsync($"ALTER TABLE {table} ADD [LIS_VALUER] nvarchar(200) NULL;", ct);
@@ -334,7 +319,6 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
             }
             await ExecAsync($"UPDATE {table} SET [LIS_VALUER] = [VALUER] WHERE [LIS_VALUER] IS NULL;", ct);
 
-            // distinct towns of the week table with their row counts
             var towns = new List<(string Town, int Rows)>();
             await using (var c = conn.CreateCommand())
             {
@@ -348,37 +332,31 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
 
             foreach (var (town, rows) in towns)
             {
-                (string? Sector, string? Verifier) hit = default; var found = false;
-                var key = TownKey(town);
-                if (list.TryGetValue(key, out hit)) found = true;
-                else
-                {
-                    var parent = TownKey(ExtSuffix.Replace(town, ""));           // NORTH RIDING EXT.11 -> NORTH RIDING
-                    if (parent != key && list.TryGetValue(parent, out hit)) found = true;
-                }
+                TownRow? hit = null;
+                if (!list.TryGetValue(TownKey(town), out hit))
+                    list.TryGetValue(TownKey(ExtSuffix.Replace(town, "")), out hit);          // NORTH RIDING EXT.11 -> NORTH RIDING
 
                 string username = "", valuer = "Unassigned", email = ""; string? sector = null;
-                if (!found || string.IsNullOrWhiteSpace(hit.Verifier))
+                if (hit == null || string.IsNullOrWhiteSpace(hit.Verifier))
                 {
                     notInList.Add(town); res.RowsUnassigned += rows;
                 }
                 else
                 {
                     sector = hit.Sector;
-                    links.TryGetValue(hit.Verifier!, out var l);
-                    if (l != null && l.Linked)
+                    if (links.TryGetValue(NameKey(hit.Verifier), out var l) && l.Linked)
                     {
-                        username = l.Username ?? ""; valuer = l.FullName ?? hit.Verifier!; email = l.Email ?? "";
+                        username = l.Username ?? ""; valuer = l.FullName ?? hit.Verifier; email = l.Email ?? "";
                         res.RowsAllocated += rows;
                     }
                     else
                     {
-                        valuer = hit.Verifier!;                                  // known verifier, but no user to log in as
-                        notLinked.Add(hit.Verifier!); res.RowsUnassigned += rows;
+                        valuer = hit.Verifier;                                   // known verifier, but no user to sign in as
+                        notLinked.Add(hit.Verifier); res.RowsUnassigned += rows;
                     }
                 }
 
-                var sql = $@"UPDATE {table} SET [Username] = @u, [VALUER] = @v"
+                var sql = $"UPDATE {table} SET [Username] = @u, [VALUER] = @v"
                         + (sector != null ? ", [SECTOR] = @s" : "")
                         + (hasEmail ? ", [ResolvedValuerEmail] = NULLIF(@e, N'')" : "")
                         + " WHERE LTRIM(RTRIM(ISNULL(TOWN_NAME_DESC, N''))) = @t;";
@@ -392,7 +370,7 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
             res.VerifiersNotLinked = notLinked.OrderBy(x => x).ToList();
             res.Message = $"{res.RowsAllocated:N0} row(s) allocated by township"
                         + (res.RowsUnassigned > 0 ? $", {res.RowsUnassigned:N0} left unassigned" : "")
-                        + (notInList.Count > 0 ? $" ({notInList.Count} town(s) not in the township list)" : "")
+                        + (notInList.Count > 0 ? $" ({notInList.Count} town(s) not in {TableName})" : "")
                         + (notLinked.Count > 0 ? $"; verifier(s) not linked to a user: {string.Join(", ", res.VerifiersNotLinked)}" : "") + ".";
             return res;
         }
@@ -400,25 +378,18 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
         public async Task<Dictionary<string, string>> ExplainAsync(IEnumerable<string> towns, CancellationToken ct)
         {
             var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var list = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            var conn = _db.Database.GetDbConnection();
-            if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
-            await using (var c = conn.CreateCommand())
-            {
-                c.CommandText = "SELECT TownKey, VerifierName FROM dbo.TownshipAllocation";
-                await using var rd = await c.ExecuteReaderAsync(ct);
-                while (await rd.ReadAsync(ct)) list[rd.GetString(0)] = rd.IsDBNull(1) ? null : rd.GetString(1);
-            }
-            var links = (await VerifiersAsync(ct)).ToDictionary(v => v.VerifierName, StringComparer.OrdinalIgnoreCase);
+            var list = (await LoadTownsAsync(ct)).ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+            var links = (await VerifiersAsync(ct)).ToDictionary(v => NameKey(v.VerifierName), StringComparer.OrdinalIgnoreCase);
 
             foreach (var t in towns)
             {
-                string? v = null;
-                var found = list.TryGetValue(TownKey(t), out v) || list.TryGetValue(TownKey(ExtSuffix.Replace(t, "")), out v);
-                if (!found)
-                    d[t] = "not in the township list";
-                else if (string.IsNullOrWhiteSpace(v)) d[t] = "no verifier in the list";
-                else if (!links.TryGetValue(v!, out var l) || !l.Linked) d[t] = $"{v} is not linked to a user";
+                TownRow? hit = null;
+                if (!list.TryGetValue(TownKey(t), out hit))
+                    list.TryGetValue(TownKey(ExtSuffix.Replace(t, "")), out hit);
+
+                if (hit == null) d[t] = $"not in {TableName}";
+                else if (string.IsNullOrWhiteSpace(hit.Verifier)) d[t] = "no verifier in the township table";
+                else if (!links.TryGetValue(NameKey(hit.Verifier), out var l) || !l.Linked) d[t] = $"{hit.Verifier} is not linked to a user";
                 else d[t] = "";
             }
             return d;
@@ -469,23 +440,7 @@ WHEN NOT MATCHED THEN INSERT (VerifierKey, VerifierName, Username, SetBy, SetAtU
         }
 
         private async Task EnsureTablesAsync(CancellationToken ct)
-        {
-            await ExecAsync(@"
-IF OBJECT_ID('dbo.TownshipAllocation', 'U') IS NULL
-CREATE TABLE dbo.TownshipAllocation (
-    Id            int IDENTITY(1,1) PRIMARY KEY,
-    TownKey       nvarchar(200) NOT NULL,
-    TownCode      nvarchar(50)  NULL,
-    TownName      nvarchar(200) NOT NULL,
-    Sector        nvarchar(50)  NULL,
-    SeniorManager nvarchar(200) NULL,
-    AreaManager   nvarchar(200) NULL,
-    VerifierName  nvarchar(200) NULL,
-    ImportedAtUtc datetime2     NOT NULL,
-    ImportedBy    nvarchar(128) NULL
-);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_TownshipAllocation_TownKey')
-    CREATE UNIQUE INDEX IX_TownshipAllocation_TownKey ON dbo.TownshipAllocation (TownKey);
+            => await ExecAsync(@"
 IF OBJECT_ID('dbo.TownshipVerifierLink', 'U') IS NULL
 CREATE TABLE dbo.TownshipVerifierLink (
     VerifierKey  nvarchar(200) NOT NULL PRIMARY KEY,
@@ -494,6 +449,5 @@ CREATE TABLE dbo.TownshipVerifierLink (
     SetBy        nvarchar(128) NULL,
     SetAtUtc     datetime2     NOT NULL
 );", ct);
-        }
     }
 }

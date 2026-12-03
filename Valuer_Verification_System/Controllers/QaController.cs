@@ -1,3 +1,4 @@
+using Valuer_Verification_System.Services.Permissions;
 using Microsoft.AspNetCore.Mvc;
 using Valuer_Verification_System.Infrastructure.Configuration.Filters;
 using Valuer_Verification_System.Services.Qa;
@@ -21,7 +22,7 @@ namespace Valuer_Verification_System.Controllers
     {
         private readonly IQaService _qa;
         public QaController(IQaService qa) { _qa = qa; }
-        private string Me => User.Identity?.Name ?? "unknown";
+        private string Me => User.FullName() is { Length: > 0 } n ? n : "unknown";
 
         private async Task<QaVm> BaseAsync(int? batchId, CancellationToken ct)
         {

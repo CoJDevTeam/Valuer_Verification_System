@@ -4,6 +4,7 @@ using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Infrastructure.Configuration.Filters;
 using Valuer_Verification_System.Models.Data;
 using Valuer_Verification_System.Services.Notice;
+using Valuer_Verification_System.Services.Permissions;
 
 namespace Valuer_Verification_System.Controllers
 {
@@ -17,7 +18,8 @@ namespace Valuer_Verification_System.Controllers
     public sealed class TownshipsVm
     {
         public int Towns;
-        public List<VerifierLink> Verifiers = new();
+        public string TableName = "";
+        public List<VerifierLink> People = new();
         public List<UmUser> Users = new();
         public List<TownshipBatchVm> Batches = new();
         public string? Msg;
@@ -26,7 +28,7 @@ namespace Valuer_Verification_System.Controllers
 
     /// <summary>
     /// Data Team: the township list decides who verifies which properties.
-    /// Each person on the list is linked to their UserManagement user (by full name, or picked by hand).
+    /// Each person in the table is linked to their UserManagement user (by full name, or picked by hand).
     /// </summary>
     [RequirePageAccess("SendNotices")]
     public sealed class TownshipsController : Controller
@@ -45,7 +47,8 @@ namespace Valuer_Verification_System.Controllers
             var vm = new TownshipsVm
             {
                 Towns = await _svc.TownCountAsync(ct),
-                Verifiers = await _svc.VerifiersAsync(ct),
+                TableName = _svc.TableName,
+                People = await _svc.PeopleAsync(ct),
                 Users = (await _svc.ActiveUsersAsync(ct)).OrderBy(u => u.FullName).ToList(),
                 Msg = TempData["TownMsg"] as string,
                 MsgOk = (TempData["TownOk"] as string) == "1"
@@ -60,31 +63,13 @@ namespace Valuer_Verification_System.Controllers
             return View(vm);
         }
 
-        [HttpPost("/Townships/Import")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Import(IFormFile? file, CancellationToken ct)
-        {
-            if (file is null || file.Length == 0)
-                return Done(false, "Choose the township list (.xlsx) first.");
-            if (!file.FileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
-                return Done(false, "The township list must be an .xlsx file.");
-
-            try
-            {
-                await using var s = file.OpenReadStream();
-                var r = await _svc.ImportAsync(s, User.Identity?.Name ?? "data-team", ct);
-                return Done(true, r.Message);
-            }
-            catch (Exception ex) { return Done(false, "Import failed: " + ex.Message); }
-        }
-
         [HttpPost("/Townships/Link")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Link(string verifierName, string username, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(verifierName) || string.IsNullOrWhiteSpace(username))
                 return Done(false, "Pick a user first.");
-            await _svc.LinkAsync(verifierName, username, User.Identity?.Name ?? "data-team", ct);
+            await _svc.LinkAsync(verifierName, username, User.FullName(), ct);
             return Done(true, $"{verifierName} is linked. Apply it to the batch below so the valuer is set.");
         }
 

@@ -1,3 +1,4 @@
+using Valuer_Verification_System.Services.Permissions;
 using Microsoft.AspNetCore.Mvc;
 using Valuer_Verification_System.Infrastructure.Configuration.Filters;
 using Valuer_Verification_System.Services.Notice;
@@ -33,7 +34,7 @@ namespace Valuer_Verification_System.Controllers
         [HttpPost("/Notices/Send/Trigger"), ValidateAntiForgeryToken]
         public async Task<IActionResult> Trigger(int batchId, CancellationToken ct)
         {
-            var (ok, msg, token) = await _svc.TriggerAsync(batchId, User.Identity?.Name ?? "unknown", ct);
+            var (ok, msg, token) = await _svc.TriggerAsync(batchId, User.FullName() is { Length: > 0 } n ? n : "unknown", ct);
             // Hand over to eNotice: its review page prints/previews the notices, runs the PDF QA and sends.
             if (ok && !string.IsNullOrWhiteSpace(token))
                 return Redirect($"{_svc.ReviewBaseUrl}/Section78Notice/Review/{token}");

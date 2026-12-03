@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Valuer_Verification_System.Services.Permissions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Models.Data;
@@ -71,7 +72,7 @@ namespace Valuer_Verification_System.Controllers
         [HttpPost("/DataTeam/Stats/AutoPopulate/{batchId:int}")]
         public async Task<IActionResult> AutoPopulate(int batchId, CancellationToken ct)
         {
-            var compiledBy = User.Identity?.Name ?? "DataTeam";
+            var compiledBy = User.FullName() is { Length: > 0 } fn ? fn : "DataTeam";
             try
             {
                 var entry = await _stats.AutoPopulateFromBatchAsync(batchId, compiledBy, ct);
@@ -88,7 +89,7 @@ namespace Valuer_Verification_System.Controllers
         public async Task<IActionResult> Save([FromBody] SaveStatRequest req, CancellationToken ct)
         {
             if (req is null) return BadRequest();
-            var updatedBy = User.Identity?.Name ?? "DataTeam";
+            var updatedBy = User.FullName() is { Length: > 0 } fn ? fn : "DataTeam";
             try
             {
                 var entry = await _db.Section78Stats.FindAsync(new object[] { req.Id }, ct);

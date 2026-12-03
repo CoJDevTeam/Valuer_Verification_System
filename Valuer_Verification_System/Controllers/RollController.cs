@@ -1,3 +1,4 @@
+using Valuer_Verification_System.Services.Permissions;
 using Microsoft.AspNetCore.Mvc;
 using Valuer_Verification_System.Infrastructure.Configuration.Filters;
 using Valuer_Verification_System.Services.Roll;
@@ -15,7 +16,7 @@ namespace Valuer_Verification_System.Controllers
 
         public RollController(IRollPreparationService svc) => _svc = svc;
 
-        private string Me => User.Identity?.Name ?? "unknown";
+        private string Me => User.FullName() is { Length: > 0 } n ? n : "unknown";
 
         // ───────────── Data Team ─────────────
         [RequirePageAccess("RollPreparation")]

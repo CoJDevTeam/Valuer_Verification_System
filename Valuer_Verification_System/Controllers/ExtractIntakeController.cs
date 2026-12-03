@@ -1,3 +1,4 @@
+using Valuer_Verification_System.Services.Permissions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -242,7 +243,7 @@ namespace Valuer_Verification_System.Controllers
             {
                 var result = await _folderImport.ImportNewFilesAsync(
                     runType: "Manual",
-                    startedBy: User.Identity?.Name ?? "manual-user",
+                    startedBy: User.FullName() is { Length: > 0 } sn ? sn : "manual-user",
                     ct: ct);
 
                 if (result.ImportedCount == 0 && result.FailedCount == 0 && result.SkippedCount == 1 && _folderImportLock.IsRunning)
@@ -317,7 +318,7 @@ namespace Valuer_Verification_System.Controllers
 
             try
             {
-                var by = User.Identity?.Name ?? "data-team";
+                var by = User.FullName() is { Length: > 0 } fn ? fn : "data-team";
                 var latest = await _latestTables.ResolveAsync(ct);
 
                 var result = await _cleaning.ImportWeekTableAndCleanAsync(
@@ -449,7 +450,7 @@ namespace Valuer_Verification_System.Controllers
 
             try
             {
-                var qa = await _dataQa.RunAsync(batchId, User.Identity?.Name ?? "data-team", ct);
+                var qa = await _dataQa.RunAsync(batchId, User.FullName() is { Length: > 0 } rn ? rn : "data-team", ct);
                 TempData[qa.Passed ? "ExtractIntakeSuccess" : "ExtractIntakeError"] = qa.Passed
                     ? $"Data QA passed{(qa.Warnings > 0 ? $" with {qa.Warnings} warning(s)" : "")}. The PDF is saved next to the extract."
                     : $"Data QA failed: {qa.Fails} check(s). Fix the data and run it again, or accept the failures with a reason.";
@@ -471,7 +472,7 @@ namespace Valuer_Verification_System.Controllers
 
             try
             {
-                await _dataQa.AcceptAsync(batchId, User.Identity?.Name ?? "data-team", reason ?? "", ct);
+                await _dataQa.AcceptAsync(batchId, User.FullName() is { Length: > 0 } an ? an : "data-team", reason ?? "", ct);
                 TempData["ExtractIntakeSuccess"] = "The failed checks were accepted with your reason. You can email the managers now.";
             }
             catch (Exception ex)

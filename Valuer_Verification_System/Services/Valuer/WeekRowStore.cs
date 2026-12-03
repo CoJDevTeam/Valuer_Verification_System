@@ -78,7 +78,13 @@ namespace Valuer_Verification_System.Services.Valuer
             .ToDictionary(p => p.Name.ToUpperInvariant(), p => p);
 
         private readonly VvsDbContext _db;
-        public WeekRowStore(VvsDbContext db) => _db = db;
+        private readonly Valuer_Verification_System.Services.Permissions.IUserDirectory _names;
+
+        public WeekRowStore(VvsDbContext db, Valuer_Verification_System.Services.Permissions.IUserDirectory names)
+        {
+            _db = db;
+            _names = names;
+        }
 
         // ── approved batches ──────────────────────────────────────────────
         public Task<List<Batch>> ApprovedBatchesAsync(CancellationToken ct)
@@ -273,13 +279,14 @@ ORDER BY 3, 2;";
 UPDATE {table}
    SET [Decision] = @d,
        [DecisionAtUtc] = CASE WHEN @d = 'Pending' THEN NULL ELSE SYSUTCDATETIME() END,
-       [DecisionBy] = CASE WHEN @d = 'Pending' THEN NULL ELSE @v END,
+       [DecisionBy] = CASE WHEN @d = 'Pending' THEN NULL ELSE @n END,
        [DecisionComment] = @c,
-       [UpdatedBy] = @v,
+       [UpdatedBy] = @n,
        [UpdatedAt] = SYSUTCDATETIME()
  WHERE {eff} = @v AND [ExtractRowId] IN ({ids});";
                 AddParam(cmd, "@d", decision);
-                AddParam(cmd, "@v", valuer);
+                AddParam(cmd, "@v", valuer);                      // the login: finds the valuer's rows
+                AddParam(cmd, "@n", _names.Name(valuer));         // the full name: written to the audit columns
                 AddParam(cmd, "@c", string.IsNullOrWhiteSpace(comment) ? DBNull.Value : comment.Trim());
 
                 changed += await cmd.ExecuteNonQueryAsync(ct);

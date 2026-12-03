@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Valuer_Verification_System.Services.Permissions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Valuer_Verification_System.Data;
 using Valuer_Verification_System.Infrastructure.Configuration.Filters;
@@ -118,7 +119,7 @@ namespace Valuer_Verification_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Reassign(ReassignPost post, CancellationToken ct)
         {
-            var manager = User?.Identity?.Name ?? "MANAGER";
+            var manager = User.FullName() is { Length: > 0 } mn ? mn : "MANAGER";
 
             try
             {
@@ -143,7 +144,7 @@ namespace Valuer_Verification_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> BulkReassign(BulkReassignPost post, CancellationToken ct)
         {
-            var manager = User?.Identity?.Name ?? "MANAGER";
+            var manager = User.FullName() is { Length: > 0 } mn ? mn : "MANAGER";
 
             try
             {
@@ -174,7 +175,7 @@ namespace Valuer_Verification_System.Controllers
         [HttpGet("/Manager/Stats/Generate")]
         public async Task<IActionResult> GenerateStats(int batchId, CancellationToken ct)
         {
-            var user = User?.Identity?.Name ?? "system";
+            var user = User.FullName() is { Length: > 0 } fn ? fn : "system";
 
             try
             {
@@ -192,7 +193,7 @@ namespace Valuer_Verification_System.Controllers
         [HttpGet("/Manager/Stats/Download")]
         public async Task<IActionResult> DownloadStats(int batchId, CancellationToken ct)
         {
-            var user = User?.Identity?.Name ?? "system";
+            var user = User.FullName() is { Length: > 0 } fn ? fn : "system";
 
             var res = await _stats.GenerateBatchStatsAsync(batchId, user, ct);
 

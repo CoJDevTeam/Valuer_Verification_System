@@ -1,3 +1,4 @@
+using Valuer_Verification_System.Services.Permissions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -169,7 +170,7 @@ namespace Valuer_Verification_System.Controllers
                 return RedirectToAction(nameof(Batch), new { batchId });
             }
 
-            var approvedBy = User.Identity?.Name ?? "project-manager";
+            var approvedBy = User.FullName() is { Length: > 0 } n ? n : "project-manager";
 
             if (batch.ProjectManagerApprovedAtUtc == null)
             {

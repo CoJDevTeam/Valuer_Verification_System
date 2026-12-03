@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Valuer_Verification_System.Services.Permissions;
+using Microsoft.AspNetCore.Mvc;
 using Valuer_Verification_System.Domain.WeekWindows;
 using Valuer_Verification_System.Models.ViewModels;
 
@@ -28,7 +29,7 @@ namespace Valuer_Verification_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(WeekWindowCreateVm vm, CancellationToken ct)
         {
-            var user = User?.Identity?.Name ?? "system";
+            var user = User.FullName() is { Length: > 0 } fn ? fn : "system";
             var ww = await _svc.CreateOrGetAsync(vm.SelectedDate, user, ct);
             return RedirectToAction(nameof(Details), new { id = ww.Id });
         }

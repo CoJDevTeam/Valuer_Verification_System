@@ -331,6 +331,17 @@ namespace Valuer_Verification_System.Services.Notice
                 }
             }
 
+            // 4c. Area Managers of the township table must exist in UserManagement (they do the QA later)
+            try
+            {
+                var area = (await _townships.PeopleAsync(ct)).Where(p => p.Role == "Area Manager" && !p.Linked).ToList();
+                if (await _townships.TownCountAsync(ct) > 0)
+                    Add(r, "Valuers", "Area Managers are in UserManagement", area.Count == 0 ? "Pass" : "Warn",
+                        area.Count == 0 ? "Every Area Manager in the township table matches a UserManagement user."
+                                        : "Not found in UserManagement: " + string.Join(", ", area.Select(a => a.VerifierName)));
+            }
+            catch (Exception ex) { _log.LogWarning(ex, "Area Manager check skipped."); }
+
             // 5. SendNotices = Y, and nothing already decided
             var send = Col("SendNotices", "SEND_NOTICES", "SendNotice", "SEND_NOTICE", "SEND NOTICE?");
             if (send != null)
