@@ -6,7 +6,7 @@ namespace Valuer_Verification_System.Services.Notice
     {
         /// <summary>
         /// Builds the output folder path:
-        /// {RootPath}/Notices/{MMMM yyyy}/{batchName}/{weekTableName}
+        /// {RootPath}/Section 78 Notice/{MMMM yyyy}/{batchName}/PDF
         /// </summary>
         string BuildOutputFolder(DateOnly extractionDate, string batchName, string weekTableName);
 

@@ -307,7 +307,10 @@ Approved At UTC: {approval.ApprovedAtUtc:yyyy-MM-dd HH:mm}
 Comments: {approval.Comments}
 ";
 
-            var archiveFolder = Path.Combine(approval.PrintFolder, "_QA");
+            // ...\{Batch}\QA  (PrintFolder is ...\{Batch}\PDF)
+            var archiveFolder = Path.Combine(
+                Path.GetDirectoryName(approval.PrintFolder.TrimEnd('\\', '/')) ?? approval.PrintFolder,
+                NoticeFiles.QaFolderName);
             Directory.CreateDirectory(archiveFolder);
 
             var archivePath = Path.Combine(
@@ -378,6 +381,10 @@ Comments: {approval.Comments}
             int extractRowId,
             string? propertyDescription)
         {
+            var indexed = NoticeFiles.FindPdf(printFolder, extractRowId, valuationKey);
+            if (indexed != null)
+                return indexed;
+
             var sanitizedValKey = Sanitize(valuationKey);
             var sanitizedDesc = Sanitize(propertyDescription);
 

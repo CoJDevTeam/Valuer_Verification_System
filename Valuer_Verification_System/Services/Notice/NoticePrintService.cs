@@ -29,7 +29,7 @@ namespace Valuer_Verification_System.Services.Notice
         }
 
         // ── Folder path ───────────────────────────────────────────────────────
-        // C:\Property Verifications\Notices\February 2026\VVS_0001\GV23_LIS_SV_2026_02_EXTRACT_W2
+        // C:\Section 78 Verification\Section 78 Notice\February 2026\VVS_0001\PDF
 
         public string BuildOutputFolder(DateOnly extractionDate, string batchName, string weekTableName)
         {
@@ -39,7 +39,7 @@ namespace Valuer_Verification_System.Services.Notice
                 _storage.NoticesFolder,
                 monthFolder,
                 Sanitize(batchName),
-                Sanitize(weekTableName));
+                NoticeFiles.PdfFolderName);
         }
 
         // ── Total count ───────────────────────────────────────────────────────
@@ -187,13 +187,14 @@ namespace Valuer_Verification_System.Services.Notice
                                 ? mainRow.PropertyDescription
                                 : key;
 
-                        // ✅ Unique file name prevents overwrites
-                        var fileName =
-                            $"{Sanitize(mainRow.ValuationKey ?? "NO_VALKEY")}_{mainRow.Id}_{Sanitize(propDesc)}.pdf";
-
-                        var filePath = Path.Combine(folder, fileName);
+                        // {Property Desc}_{week}_{timestamp}.pdf  (never overwrites; the index remembers which row it is)
+                        var filePath = NoticeFiles.Unique(
+                            folder,
+                            NoticeFiles.PdfName(propDesc, NoticeFiles.Week(ww.WeekStart, ww.WeekEnd), NoticeFiles.Stamp()),
+                            mainRow.Id);
 
                         await File.WriteAllBytesAsync(filePath, pdfBytes, ct);
+                        NoticeFiles.RecordPdf(folder, mainRow.Id, mainRow.ValuationKey, Path.GetFileName(filePath));
 
                         printed++;
                         result.CurrentProperty = propDesc;

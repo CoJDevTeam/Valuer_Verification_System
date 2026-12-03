@@ -5,8 +5,7 @@ namespace Valuer_Verification_System.Services.Notice
     public interface INoticeSendService
     {
         /// <summary>
-        /// Email archive folder = print folder + "_EMAIL" suffix.
-        /// e.g. C:\...\GV23_LIS_SV_2026_02_EXTRACT_W2_EMAIL
+        /// Email copy folder: {RootPath}\Section 78 Notice\{MMMM yyyy}\{batchName}\Email
         /// </summary>
         string BuildEmailFolder(DateOnly extractionDate, string batchName, string weekTableName);
 

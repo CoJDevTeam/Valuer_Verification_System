@@ -62,6 +62,16 @@ builder.Services.AddScoped<IExtractFolderImportService,ExtractFolderImportServic
 builder.Services.AddHostedService<ExtractFolderHostedService>();
 
 builder.Services.Configure<ExtractInboxSettings>(builder.Configuration.GetSection("ExtractInbox"));
+// One root folder: if ExtractInbox:FolderPath is not set, the inbox is {Storage:RootPath}\{Storage:ExtractsFolder}.
+builder.Services.PostConfigure<ExtractInboxSettings>(o =>
+{
+    if (string.IsNullOrWhiteSpace(o.FolderPath))
+    {
+        var root = builder.Configuration["Storage:RootPath"] ?? "";
+        var sub = builder.Configuration["Storage:ExtractsFolder"] ?? "ExtractInbox";
+        if (!string.IsNullOrWhiteSpace(root)) o.FolderPath = Path.Combine(root, sub);
+    }
+});
 
 builder.Services.AddSingleton<IExtractFolderImportLock, ExtractFolderImportLock>();
 //------------------------------------------Valuer Inbox---------------------------------

@@ -49,7 +49,7 @@ namespace Valuer_Verification_System.Services.Notice
                 _storage.NoticesFolder,
                 monthFolder,
                 Sanitize(batchName),
-                Sanitize(weekTableName) + "_EMAIL");   // ← _EMAIL suffix
+                NoticeFiles.EmailFolderName);
         }
 
         // ── Send chunk ────────────────────────────────────────────────────────
@@ -196,9 +196,11 @@ namespace Valuer_Verification_System.Services.Notice
                     }
                         };
 
-                        var emlPath = Path.Combine(
+                        // email_{Property Desc}_{week}_{timestamp}.eml
+                        var emlPath = NoticeFiles.Unique(
                             emailFolder,
-                            $"{Sanitize(row.ValuationKey ?? item.ValuationKey)}_{row.Id}_{Sanitize(propDesc)}.eml");
+                            NoticeFiles.EmlName(propDesc, NoticeFiles.Week(ww.WeekStart, ww.WeekEnd), NoticeFiles.Stamp()),
+                            row.Id);
 
                         var sendResult = await _email.SendAndArchiveAsync(req, emlPath, ct);
 
@@ -267,7 +269,7 @@ namespace Valuer_Verification_System.Services.Notice
                 _storage.NoticesFolder,
                 monthFolder,
                 Sanitize(batchName),
-                Sanitize(weekTableName));
+                NoticeFiles.PdfFolderName);
         }
 
         private async Task<int> CountWeekTableSendableAsync(
@@ -452,6 +454,10 @@ WHERE [VALUATION_KEY] = @ValuationKey;";
             int extractRowId,
             string propertyDescription)
         {
+            var indexed = NoticeFiles.FindPdf(printFolder, extractRowId, valuationKey);
+            if (indexed != null)
+                return indexed;
+
             var exact = Path.Combine(
                 printFolder,
                 $"{Sanitize(valuationKey)}_{extractRowId}_{Sanitize(propertyDescription)}.pdf");

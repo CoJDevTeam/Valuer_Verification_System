@@ -90,7 +90,7 @@ namespace Valuer_Verification_System.Controllers
         [HttpGet("/ExtractIntake")]
         public async Task<IActionResult> Index(CancellationToken ct)
         {
-            var folderPath = _config["ExtractInbox:FolderPath"] ?? "";
+            var folderPath = _settings.FolderPath ?? "";
             var folderExists = !string.IsNullOrWhiteSpace(folderPath) && Directory.Exists(folderPath);
 
             var files = new List<ExtractFolderFileVm>();
